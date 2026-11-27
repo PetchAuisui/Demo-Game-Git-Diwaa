@@ -6,6 +6,7 @@ extends Control
 ##     ไม่มีอะไรให้ทำร้าย ภูตจะง่วงซึม — ผู้เล่นเห็นทันทีว่าทำถูกแล้ว
 ##   • มิติผี (branch ที่ต้องลบ) ลอยวนเป็นผี · คลังเวท (sync_required) เป็นประตูทองที่หม่นลงเมื่อไม่ตรงกัน
 ##   • เวลยืนเฝ้าคัมภีร์ทางขวา สะดุ้งเมื่อโดนพลังกระแทก
+##   • ห้องประตูมิติ (ด่าน git init — RoomGame.portal): ไม่มีประตูโกลาหล ไม่มีภูต มีแค่เวลที่ร่ายคาถาใส่ประตูเหนือแท่น
 ## เป็นภาพสะท้อนของ RoomGame อย่างเดียว ไม่มีผลต่อกฎ — ลำดับการวาดตามลำดับ node (ไม่ใช้ z_index)
 
 const VEL_TEXTURE := "res://assets/cutscene/characters/vel/vel_Hblue_Sredyellow_idle.png"
@@ -56,6 +57,8 @@ var _holy := 0.0              # แสงของคัมภีร์ที่
 var _hold := 0.0              # ช่วงที่ภูตยังไม่หายไปเอง (รอแสงคัมภีร์มาเผา) — วินาที
 var _deferred: Array = []     # [game, described] ที่มาระหว่างรอแสงเผา — ใช้เมื่อแสงกวาดจบ
 var _calm := 0.0              # ประตูโกลาหลสงบลง (หดและหม่น) เมื่อไม่มีอะไรให้ทำลาย — 0..1
+var _portal_room := false     # ห้องประตูมิติที่ไม่มีคลื่น (ด่าน git init) — ลานไม่มีภัย
+var _portal_opened := false   # คัมภีร์ข้ามมาจากประตูมิติแล้ว
 
 
 func _ready() -> void:
@@ -115,7 +118,9 @@ func update_lane(game: RoomGame, described: Array[Dictionary]) -> void:
 		_deferred = [game, described]
 		return
 	_has_waves = game.has_waves()
-	visible = _has_waves or not game.phantoms.is_empty() or game.sync_required
+	_portal_room = game.portal and not _has_waves
+	_portal_opened = game.has_tome
+	visible = _has_waves or not game.phantoms.is_empty() or game.sync_required or _portal_room
 	if not visible:
 		return
 	_hidden = game.blind and not game.revealed
@@ -138,6 +143,11 @@ func update_lane(game: RoomGame, described: Array[Dictionary]) -> void:
 func _make_caption(game: RoomGame) -> String:
 	if _hidden:
 		return "ห้องมืดเกินกว่าจะเห็นว่าภูตจ้องอะไร — หยั่งสถานะก่อน"
+	if _portal_room:
+		if _portal_opened:
+			var dimension := game.current_branch if not game.current_branch.is_empty() else "main"
+			return "ประตูมิติ %s เปิดแล้ว — คัมภีร์ข้ามมาถึงห้องนี้" % dimension
+		return "ประตูมิติถูกผนึก — ไม่มีอะไรไล่ล่า ร่ายคาถาได้ตามใจ"
 	if not game.active_phantoms.is_empty():
 		return "มิติผี %s ดูดพลังทุกคลื่น" % ", ".join(game.active_phantoms)
 	if _bare:
@@ -534,6 +544,8 @@ func _draw() -> void:
 		_draw_alarm(u)
 	if not _caption.is_empty():
 		var color := Color("c9b6ff") if _hidden else (Color("ffb3c4") if _threat > 0 else Color("9fe8b8"))
+		if _portal_room:
+			color = RoomView.dimension_color("main").lightened(0.2) if _portal_opened else Color("c9b6ff")
 		var width := size.x * 0.8
 		draw_string_outline(_font, Vector2(size.x * 0.1, 18), _caption, HORIZONTAL_ALIGNMENT_CENTER, width, 14, 4, Color(0, 0, 0, 0.85))
 		draw_string(_font, Vector2(size.x * 0.1, 18), _caption, HORIZONTAL_ALIGNMENT_CENTER, width, 14, color)

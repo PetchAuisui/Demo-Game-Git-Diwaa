@@ -998,9 +998,11 @@ func _t_levels_wrong_spells() -> void:
 	var idle := await _play_level(1, 2, ["git status", "git status", "git status", "git status"])
 	_check(idle["room"].engraved.is_empty() and not idle["room"].gate_open and idle["room"].hearts == 3,
 			"level 1: the gatekeeper only listens to naming spells and never attacks")
-	# ด่าน 2: พิมพ์ผิดจนคลื่นมาถึงก่อนมีคัมภีร์ = เสียหัวใจ
-	var level2 := await _play_level(2, 1, ["git inti", "git int", "git init"])
-	_check(level2["room"].hearts == 2 and level2["mission"].is_complete(), "level 2: the wave hits before the tome exists")
+	# ด่าน 2: ประตูมิติรอคาถาเฉย ๆ — ไม่มีคลื่น ไม่มีภูต พิมพ์ผิดกี่ครั้งก็ไม่เสียหัวใจ
+	var level2 := await _play_level(2, 1, ["git inti", "git int", "git create", "git init"])
+	_check(level2["room"].portal and not level2["room"].has_waves() and not level2["room"].has_battle(),
+			"level 2: a sealed dimension portal instead of waves or monsters")
+	_check(level2["room"].hearts == 3 and level2["mission"].is_complete(), "level 2: typos cost nothing; git init opens the portal")
 	# ด่าน 3: อ่านก่อนหยั่งสถานะไม่นับข้ามลำดับ
 	var level3 := await _play_level(3, 1, ["cat scroll-b.txt"])
 	_check(level3["mission"].done_count() == 0, "level 3 needs status first")

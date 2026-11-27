@@ -27,6 +27,8 @@ extends RefCounted
 ##   wrong_say     หัวใจที่เสียเมื่อเอ่ยรหัสผิด (ค่าเริ่มต้น 1)
 ##   blind         true = ห้องไม่บอกสถานะของเศษคัมภีร์จนกว่าผู้เล่นจะร่าย git status (ใช้ในด่านหยั่งสถานะ)
 ##   needs_tome    true = คลื่นทำร้ายผู้เล่นถ้ายังไม่มีคัมภีร์ (git init / git clone)
+##   portal        true = ประตูมิติที่ถูกผนึกลอยอยู่เหนือแท่นวางคัมภีร์ที่ว่าง — git init เปิดประตู
+##                 แล้วคัมภีร์ข้ามมาจากมิติแรก (main) ด่าน git init ใช้สิ่งนี้แทนคลื่นและภูต (ไม่มีอะไรทำร้าย)
 ##   sync_required true = คลื่นทำร้ายถ้าคัมภีร์ไม่ตรงกับคลังเวทกลาง (ยังไม่ผูก / ตามหลัง / นำหน้า) → pull / push
 ##   cursed        [paths] ของที่ถูกสาปไว้ตั้งแต่เริ่ม (ให้ห้องแสดงว่าถูกสาป)
 ##   forbidden     [{"pattern": regex, "text": ..., "damage": 1}] คาถาที่โลกลงโทษทันทีเมื่อร่าย
@@ -71,6 +73,7 @@ var blind := false
 var revealed := false
 var wrong_say_damage := 1
 var needs_tome := false
+var portal := false
 var sync_required := false
 var essential: Array[String] = []
 var forbidden: Array[Dictionary] = []
@@ -115,6 +118,7 @@ static func from_config(config: Dictionary) -> RoomGame:
 	game.blind = bool(config.get("blind", false))
 	game.wrong_say_damage = int(config.get("wrong_say", 1))
 	game.needs_tome = bool(config.get("needs_tome", false))
+	game.portal = bool(config.get("portal", false))
 	game.sync_required = bool(config.get("sync_required", false))
 	for path in config.get("cursed", []):
 		game._corrupted[str(path)] = true

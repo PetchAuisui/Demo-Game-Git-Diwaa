@@ -38,6 +38,8 @@ var _font: Font
 var _tome: Texture2D
 var _time := 0.0
 var _born := 1.0            # 0 → 1 ระหว่างคัมภีร์ร่วงลงมาประทับ (1 = อยู่บนแท่นแล้ว)
+var _born_seconds := 0.3
+var _drop := -1.0           # คัมภีร์เริ่มสูงกว่าที่วางกี่พิกเซล (-1 = ร่วงจากเพดานห้อง)
 var _flip := 0.0            # คัมภีร์เด้งตอนถูกจารึกหน้าใหม่
 var _pulse := 0.0           # แท่นเตรียมสว่างวาบตอนมีของขึ้นแท่น
 var _page_pop := 0.0
@@ -86,6 +88,11 @@ func _u() -> float:
 	return maxf(1.0, round(size.y / 110.0))
 
 
+## หน่วยพิกเซลของเฟอร์นิเจอร์นี้ — ของที่วาดคู่กัน (เช่น ประตูมิติเหนือแท่น) ใช้หน่วยเดียวกันให้พิกเซลเท่ากัน
+func pixel_unit() -> float:
+	return _u()
+
+
 ## จุดฐานกลางของเฟอร์นิเจอร์ (พิกัดของ control นี้)
 func base() -> Vector2:
 	return Vector2(round(size.x * 0.5), size.y - 4.0)
@@ -103,10 +110,13 @@ func tome_global() -> Vector2:
 
 
 ## git init / clone: คัมภีร์ร่วงจากฟ้าลงมาประทับบนแท่น
-func tome_born() -> void:
+## drop >= 0: คัมภีร์ข้ามมาจากจุดที่สูงกว่าที่วาง drop พิกเซล (เช่น ประตูมิติ) — โผล่จากขนาดเล็กแล้วขยายเต็ม
+func tome_born(drop: float = -1.0, seconds: float = 0.3) -> void:
 	has_tome = true
 	hold_tome = false
 	_born = 0.0
+	_drop = drop
+	_born_seconds = maxf(0.05, seconds)
 
 
 ## จารึกหน้าใหม่: คัมภีร์เด้ง หน้าใหม่ป๊อปขึ้น
@@ -135,7 +145,7 @@ func altar_pulse() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	if _born < 1.0:
-		_born = minf(1.0, _born + delta / 0.3)
+		_born = minf(1.0, _born + delta / _born_seconds)
 	_flip = maxf(0.0, _flip - delta * 2.5)
 	_pulse = maxf(0.0, _pulse - delta * 1.6)
 	_page_pop = maxf(0.0, _page_pop - delta * 1.2)
@@ -398,15 +408,18 @@ func _draw_tome() -> void:
 	var h := 26.0 * u
 	var w := h * 155.0 / 166.0
 	var bob := sin(_time * 2.0) * u
-	var fall := (1.0 - ease(_born, 2.6)) * size.y * 0.9
+	var fall := (1.0 - ease(_born, 2.6)) * (_drop if _drop >= 0.0 else size.y * 0.9)
+	var grow := lerpf(0.45, 1.0, ease(_born, 0.5)) if _drop >= 0.0 else 1.0
 	var squash := 0.0
 	if _born >= 1.0 and _flip > 0.0:
 		squash = sin(_flip * PI) * 0.25
 	var landing := 1.0 - _born
-	var sx := w * (1.0 + squash)
-	var sy := h * (1.0 - squash)
+	var sx := w * (1.0 + squash) * grow
+	var sy := h * (1.0 - squash) * grow
 	var bottom := b.y - 34.0 * u - 2.0 * u + bob - fall - _flip * 6.0 * u
-	var rect := Rect2(b.x - sx * 0.5, bottom - sy, sx, sy)
+	# ขยายจากจุดกลางของคัมภีร์ (ตอนข้ามมาจากประตูมิติ) — ขนาดเต็มแล้วฐานอยู่ที่เดิม
+	var full_h := h * (1.0 - squash)
+	var rect := Rect2(b.x - sx * 0.5, bottom - full_h * 0.5 - sy * 0.5, sx, sy)
 	draw_texture_rect(_tome, rect, false, Color(1, 1, 1, clampf(_born * 3.0, 0.0, 1.0)))
 	if landing > 0.0 and _born > 0.9:
 		_px(-20, -36, 40, 2, Color(GOLD, 0.8))

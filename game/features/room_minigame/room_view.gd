@@ -38,6 +38,8 @@ const STATE_TAG_COLORS := {
 }
 const HEART_COLOR := Color("ff5a7a")
 const IDLE_HINT := "คลิกกระดาษในห้องเพื่อหยิบขึ้นมาอ่าน"
+const SLEEP_CAPTION := "ห้องนี้หลับใหล — ไม่มีคัมภีร์ให้จดจำสิ่งใด"
+const PORTAL_CAPTION := "ห้องนี้หลับใหล — ประตูมิติเหนือแท่นถูกผนึกไว้"
 const IDLE_ALPHA := 0.55
 const MEWLA_SHEETS := {
 	"idle": "res://assets/cutscene/characters/mewla/mewla_idle-Sheet.png",
@@ -64,6 +66,7 @@ var _stage: RoomSpellStage
 var _fog: RoomFog
 var _camera: RoomCamera
 var _wake_layer: Control       # ใต้กล้อง: วงเวทบนแท่นและคลื่นแสงปลุกห้อง (ถูกซูมไปพร้อมห้อง)
+var _portal: RoomPortal        # ประตูมิติผนึกเหนือแท่นวางคัมภีร์ (ด่าน git init) — อยู่ใต้กล้องเช่นกัน
 var _essential: Array[String] = []
 var _frame_style: StyleBoxFlat
 ## ห้องก่อน git init: หลับใหล (ผ้าปูยังม้วนอยู่ แท่นหินหม่น) จนกว่าคัมภีร์จะถือกำเนิด
@@ -157,6 +160,7 @@ func update_room(game: RoomGame, items: Array[Dictionary], branch: String) -> vo
 	_lane.update_lane(game, items)
 	_update_furniture(game, items)
 	_update_dormancy(game)
+	_update_portal(game)
 	_update_fog(game)
 	if not _waking:
 		_set_dimension(branch)
@@ -361,6 +365,33 @@ func _set_dormant(on: bool) -> void:
 		_camera.visible = false
 
 
+## ห้องที่มีประตูมิติ (RoomGame.portal) และยังหลับอยู่: ประตูผนึกลอยเหนือแท่นวางคัมภีร์ที่ว่าง
+## คาถาถือกำเนิดเปิดประตูนี้ (RoomSpellStage) แล้วประตูหุบหายไปเองเมื่อคัมภีร์ข้ามมาถึง
+func _update_portal(game: RoomGame) -> void:
+	var wanted := game.portal and _dormant and not _waking
+	_camera.set_caption(PORTAL_CAPTION if game.portal else SLEEP_CAPTION)
+	if wanted and not is_instance_valid(_portal):
+		_portal = RoomPortal.new()
+		_portal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_wake_layer.add_child(_portal)
+		_place_fog.call_deferred()
+	elif not wanted and not _waking and is_instance_valid(_portal):
+		_portal.queue_free()
+		_portal = null
+
+
+## ประตูมิติที่รอคาถาอยู่ (null ถ้าห้องนี้ไม่มี)
+func portal_gate() -> RoomPortal:
+	return _portal if is_instance_valid(_portal) else null
+
+
+## จุดกลางประตูมิติ (พิกัด global) — เป้าของประกายคาถาและจุดเริ่มคลื่นแสงปลุกห้อง
+func portal_center() -> Vector2:
+	if not is_instance_valid(_portal):
+		return Vector2.INF
+	return _portal.global_position + _portal.center
+
+
 ## คาถาถือกำเนิดเริ่มแล้ว: ห้องค้างสภาพหลับไว้ (หัวห้อง มิติ) จนกว่าคัมภีร์จะลงแท่น — คืน true ถ้าห้องหลับอยู่
 func begin_wake() -> bool:
 	if not _dormant:
@@ -369,15 +400,15 @@ func begin_wake() -> bool:
 	return true
 
 
-## คลื่นแสงแผ่จากแท่นวางคัมภีร์ไปทั่วห้อง ของแต่ละชิ้นตื่นเมื่อแสงผ่าน กล้องถอยกลับขนาดจริงในช่วงเดียวกัน
-## คืนเวลาที่ใช้ (วินาที)
-func wake_room() -> float:
+## คลื่นแสงแผ่จากแท่นวางคัมภีร์ (หรือจุด from เช่น ประตูมิติ) ไปทั่วห้อง ของแต่ละชิ้นตื่นเมื่อแสงผ่าน
+## กล้องถอยกลับขนาดจริงในช่วงเดียวกัน — คืนเวลาที่ใช้ (วินาที)
+func wake_room(from: Vector2 = Vector2.INF) -> float:
 	if not _dormant:
 		return 0.0
 	var seconds := 1.0
 	_camera.pull_back(seconds)
 	var pedestal: RoomFurniture = _furniture[RoomGame.STATE_TOME]
-	var origin := pedestal.top_global()
+	var origin := pedestal.top_global() if from == Vector2.INF else from
 	var farthest := 0.0
 	for state in _furniture:
 		var node: RoomFurniture = _furniture[state]
@@ -394,13 +425,16 @@ func wake_room() -> float:
 		var node: RoomFurniture = _furniture[state]
 		var at := node.global_position + node.size * 0.5
 		var delay := clampf(origin.distance_to(at) / reach, 0.0, 1.0)
+		# ฝุ่นบนแท่นวางคัมภีร์จะลอยขึ้นบังประตูมิติที่กำลังเปิด — แสงจากประตูปัดฝุ่นไปแล้ว
+		var dusty: bool = not (state == RoomGame.STATE_TOME and is_instance_valid(_portal))
 		# เวลาที่แสงไปถึง (ประมาณการ ease-out ของวงแสง)
 		var when := seconds * (1.0 - sqrt(1.0 - delay))
 		var panel := node.get_parent() as Control
 		get_tree().create_timer(when).timeout.connect(func() -> void:
 			node.wake(0.35)
 			create_tween().tween_property(panel, "modulate", Color(1, 1, 1, panel.modulate.a), 0.35)
-			spawn_under_camera("dust_puff", node.top_global() + Vector2(0, -4), fx_unit() * 0.6))
+			if dusty:
+				spawn_under_camera("dust_puff", node.top_global() + Vector2(0, -4), fx_unit() * 0.6))
 	return seconds
 
 
@@ -465,6 +499,11 @@ func _place_fog() -> void:
 	var pedestal: RoomFurniture = _furniture.get(RoomGame.STATE_TOME, null)
 	if pedestal != null:
 		_camera.focus = pedestal.top_global() - _zones.global_position
+		if is_instance_valid(_portal) and not _waking:
+			# ประตูลอยตรงที่คัมภีร์จะประทับ สูงขึ้นไปเล็กน้อย ใช้หน่วยพิกเซลเดียวกับแท่น
+			_portal.unit = pedestal.pixel_unit()
+			_portal.color = dimension_color("main")
+			_portal.center = pedestal.tome_global() + Vector2(0, -8.0 * _portal.unit) - _wake_layer.global_position
 
 
 ## ผนึกที่รอคำตอบในลาน (ประตูหินด่าน 6 · วงอักขระด่าน 7) — kind "" = ไม่มี
