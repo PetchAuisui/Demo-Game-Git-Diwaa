@@ -6,11 +6,16 @@ extends Control
 ##     ไม่มีอะไรให้ทำร้าย ภูตจะง่วงซึม — ผู้เล่นเห็นทันทีว่าทำถูกแล้ว
 ##   • มิติผี (branch ที่ต้องลบ) ลอยวนเป็นผี · คลังเวท (sync_required) เป็นประตูทองที่หม่นลงเมื่อไม่ตรงกัน
 ##   • เวลยืนเฝ้าคัมภีร์ทางขวา สะดุ้งเมื่อโดนพลังกระแทก
-##   • ห้องประตูมิติ (ด่าน git init — RoomGame.portal): ไม่มีประตูโกลาหล ไม่มีภูต มีแค่เวลที่ร่ายคาถาใส่ประตูเหนือแท่น
+##   • ห้องประตูมิติ (ด่าน git init — RoomGame.portal): ประตูวนสีม่วงทางซ้ายคือประตูมิติที่ยังหลับ ไม่มีภูตออกมา
+##     git init ปลุกประตูเป็นสีทองของมิติ main คัมภีร์ลอยออกมาลงแท่น แล้วเวลเดินเข้าประตูไป (open_gate / walk_into_gate)
 ## เป็นภาพสะท้อนของ RoomGame อย่างเดียว ไม่มีผลต่อกฎ — ลำดับการวาดตามลำดับ node (ไม่ใช้ z_index)
 
 const VEL_TEXTURE := "res://assets/cutscene/characters/vel/vel_Hblue_Sredyellow_idle.png"
 const VEL_HURT_TEXTURE := "res://assets/cutscene/characters/vel/vel_shockpng.png"
+const VEL_WALK_TEXTURE := "res://assets/cutscene/characters/vel/vel_walk_right-Sheet.png"
+const VEL_BACK_TEXTURE := "res://assets/cutscene/characters/vel/vel_back.png"
+const VEL_WALK_FRAMES := 6
+const VEL_WALK_FPS := 9.0
 const FONT_BOLD := "res://assets/fonts/ChakraPetch-Bold.ttf"
 const MAX_IMPS := 4
 const CHAOS := Color("b06bff")
@@ -59,6 +64,18 @@ var _deferred: Array = []     # [game, described] ที่มาระหว่
 var _calm := 0.0              # ประตูโกลาหลสงบลง (หดและหม่น) เมื่อไม่มีอะไรให้ทำลาย — 0..1
 var _portal_room := false     # ห้องประตูมิติที่ไม่มีคลื่น (ด่าน git init) — ลานไม่มีภัย
 var _portal_opened := false   # คัมภีร์ข้ามมาจากประตูมิติแล้ว
+## ประตูมิติที่ตื่นแล้ว: ประตูวนสีทอง (มิติ main) ซ้อนบนประตูม่วงเดิม แล้วค่อย ๆ แทนที่
+var _gold_gate: PixelFx
+var _gate_open := 0.0         # 0 = ประตูม่วงที่หลับ · 1 = ประตูทองที่ตื่นเต็มที่
+var _gate_flare := 0.0        # ประตูขยายวาบ (ตอนตื่น / ตอนเวลก้าวเข้าไป)
+## เวลเดินเข้าประตูมิติ: -1 = ยืนที่เดิม · 0..1 = กำลังเดิน · หลังถึงประตู _enter 0..1 = หันหลังแล้วจมเข้าไป
+var _vel_walk_tex: Texture2D
+var _vel_back_tex: Texture2D
+var _walk := -1.0
+var _walk_seconds := 1.6
+var _enter := 0.0
+var _vel_gone := false
+var _gate_dimension := "main" # ชื่อมิติที่ประตูเปิดไปหา (branch ปัจจุบัน)
 
 
 func _ready() -> void:
@@ -78,6 +95,8 @@ func _ready() -> void:
 	add_child(_actors)
 	_vel_idle = load(VEL_TEXTURE) if ResourceLoader.exists(VEL_TEXTURE) else null
 	_vel_hurt_tex = load(VEL_HURT_TEXTURE) if ResourceLoader.exists(VEL_HURT_TEXTURE) else _vel_idle
+	_vel_walk_tex = load(VEL_WALK_TEXTURE) if ResourceLoader.exists(VEL_WALK_TEXTURE) else null
+	_vel_back_tex = load(VEL_BACK_TEXTURE) if ResourceLoader.exists(VEL_BACK_TEXTURE) else _vel_idle
 	_vel = Sprite2D.new()
 	_vel.texture = _vel_idle
 	_vel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -120,6 +139,9 @@ func update_lane(game: RoomGame, described: Array[Dictionary]) -> void:
 	_has_waves = game.has_waves()
 	_portal_room = game.portal and not _has_waves
 	_portal_opened = game.has_tome
+	if _portal_room:
+		_gate_dimension = game.current_branch if not game.current_branch.is_empty() else "main"
+		_sync_gate()
 	visible = _has_waves or not game.phantoms.is_empty() or game.sync_required or _portal_room
 	if not visible:
 		return
@@ -144,10 +166,11 @@ func _make_caption(game: RoomGame) -> String:
 	if _hidden:
 		return "ห้องมืดเกินกว่าจะเห็นว่าภูตจ้องอะไร — หยั่งสถานะก่อน"
 	if _portal_room:
+		if _vel_gone:
+			return "เวลก้าวเข้าสู่มิติ %s แล้ว" % _gate_dimension
 		if _portal_opened:
-			var dimension := game.current_branch if not game.current_branch.is_empty() else "main"
-			return "ประตูมิติ %s เปิดแล้ว — คัมภีร์ข้ามมาถึงห้องนี้" % dimension
-		return "ประตูมิติถูกผนึก — ไม่มีอะไรไล่ล่า ร่ายคาถาได้ตามใจ"
+			return "ประตูมิติ %s ตื่นแล้ว — ทางเข้ามิติแรกเปิดออก" % _gate_dimension
+		return "ประตูมิติยังหลับ — ไม่มีอะไรไล่ล่า ร่ายคาถาได้ตามใจ"
 	if not game.active_phantoms.is_empty():
 		return "มิติผี %s ดูดพลังทุกคลื่น" % ", ".join(game.active_phantoms)
 	if _bare:
@@ -162,7 +185,7 @@ func _make_caption(game: RoomGame) -> String:
 
 
 func _ensure_portals(game: RoomGame) -> void:
-	if _has_waves and _portal == null:
+	if (_has_waves or _portal_room) and _portal == null:
 		_portal = PixelFx.spawn(_back, "chaos_portal", Vector2.ZERO, 1.0)
 	if game.sync_required and _vault == null:
 		_vault = PixelFx.spawn(_back, "vault_portal", Vector2.ZERO, 1.0)
@@ -249,14 +272,12 @@ func _layout() -> void:
 	var unit := _unit()
 	if _portal != null:
 		_portal.position = Vector2(_portal_x(), _ground() + 2)
+	if _gold_gate != null:
+		_gold_gate.position = Vector2(_portal_x(), _ground() + 2)
 	if _vault != null:
 		_vault.position = Vector2(_vel_x() - 46.0 * unit, _ground() + 2)
 		_vault.scale = Vector2.ONE * unit * 0.5
-	if _vel.texture != null:
-		var h := size.y * 0.92
-		var s := maxf(1.0, round(h / 83.0 * 2.0) / 2.0)
-		_vel.scale = Vector2.ONE * s
-		_vel.position = Vector2(_vel_x() - 24.0 * s, _ground() - 83.0 * s + 2)
+	_place_vel()
 	for i in _ghosts.size():
 		_ghosts[i].scale = Vector2.ONE * unit * 0.55
 	var names := _rifts.keys()
@@ -287,7 +308,7 @@ func play(events: Array[Dictionary]) -> void:
 
 ## เวลร่ายคาถา: ย่อตัวแล้วยืด มีประกายที่ปลายมือ
 func vel_cast() -> void:
-	if not visible:
+	if not visible or _vel_gone or _walk >= 0.0:
 		return
 	_cast = 1.0
 	PixelFx.spawn(_fx, "stage_sparkle", vel_hand(), _unit() * 0.45)
@@ -331,7 +352,7 @@ func scatter_imps() -> void:
 
 ## คาถาล้มเหลว: ควันสีเทาฟุ่บที่มือเวล
 func fizzle() -> void:
-	if not visible:
+	if not visible or _vel_gone or _walk >= 0.0:
 		return
 	var poof := PixelFx.spawn(_fx, "imp_poof", vel_hand(), _unit() * 0.45)
 	if poof != null:
@@ -383,6 +404,123 @@ func _seal_burst() -> void:
 
 func vel_hand() -> Vector2:
 	return Vector2(_vel_x() - 14.0 * _unit(), _ground() - size.y * 0.45)
+
+
+# ---------------------------------------------------------------- ประตูมิติ (ด่าน git init)
+
+## ห้องนี้มีประตูมิติให้คาถาถือกำเนิดปลุกหรือไม่ (ด่าน git init)
+func is_portal_room() -> bool:
+	return visible and _portal_room and _portal != null
+
+
+## กลางวงประตูมิติ (พิกัดของลาน) — เป้าของประกายคาถา จุดเริ่มแสงปลุกห้อง และจุดที่คัมภีร์ลอยออกมา
+func gate_point() -> Vector2:
+	return Vector2(_portal_x(), _ground() - 22.0 * _unit())
+
+
+## คาถาถือกำเนิดกระทบประตู: ประตูม่วงที่หลับขยายวาบแล้วกลายเป็นประตูทองของมิติ main
+func open_gate(seconds: float) -> void:
+	if _portal == null:
+		return
+	if _gold_gate == null:
+		_gold_gate = PixelFx.spawn(_back, "vault_portal", Vector2(_portal_x(), _ground() + 2), _unit() * 0.55)
+		if _gold_gate != null:
+			_gold_gate.modulate.a = 0.0
+	_gate_flare = 1.0
+	create_tween().tween_property(self, "_gate_open", 1.0, seconds).set_trans(Tween.TRANS_SINE)
+	PixelFx.spawn(_fx, "commit_sparkle", Vector2(_portal_x(), _ground() - 6.0 * _unit()), _unit() * 0.9)
+	PixelFx.spawn(_fx, "stage_sparkle", gate_point(), _unit() * 0.6)
+
+
+## เวลที่ใช้เดินถึงประตูแล้วก้าวจมเข้าไป (วินาที) — ฉากในห้องจองเวลาไว้ก่อนเริ่มเดิน
+func walk_duration() -> float:
+	return _walk_time() + 0.5
+
+
+func _walk_time() -> float:
+	return clampf((_vel_x() - _gate_stop_x()) / (110.0 * _unit()), 1.0, 1.8)
+
+
+## เวลเดินจากที่ยืนไปถึงประตูมิติ หันหลังแล้วก้าวจมหายเข้าไป
+func walk_into_gate() -> void:
+	if not _portal_room or _vel_gone or _walk >= 0.0:
+		return
+	_walk_seconds = _walk_time()
+	_walk = 0.0
+
+
+## จุดที่เวลหยุดเดิน (หน้าประตูพอดี)
+func _gate_stop_x() -> float:
+	return _portal_x() + 4.0 * _unit()
+
+
+## ห้องประตูมิติ: ตั้งสภาพประตูและเวลตามโลก (เริ่มชั้นใหม่ = ประตูหลับ เวลกลับมายืนที่เดิม)
+func _sync_gate() -> void:
+	if not _portal_opened:
+		_gate_open = 0.0
+		if _gold_gate != null:
+			_gold_gate.queue_free()
+			_gold_gate = null
+		_walk = -1.0
+		_enter = 0.0
+		_vel_gone = false
+		_vel.visible = true
+		_vel.texture = _vel_idle
+		_vel.hframes = 1
+		_vel.frame = 0
+		_vel.modulate = Color.WHITE
+	elif _gold_gate == null and _portal != null:
+		# เปิดห้องมาตอนคัมภีร์มีอยู่แล้ว (ไม่มีฉากปลุก) — ประตูตื่นอยู่แล้ว
+		_gold_gate = PixelFx.spawn(_back, "vault_portal", Vector2(_portal_x(), _ground() + 2), _unit() * 0.55)
+		_gate_open = 1.0
+
+
+## ตำแหน่งและท่าของเวล: ยืนเฝ้าทางขวา · เดินไปทางซ้ายหาประตู · หันหลังจมเข้าประตู
+func _place_vel() -> void:
+	if _vel.texture == null:
+		return
+	var h := size.y * 0.92
+	var s := maxf(1.0, round(h / 83.0 * 2.0) / 2.0)
+	var x := _vel_center_x()
+	var sink := 1.0 - 0.45 * ease(_enter, 1.8)
+	_vel.scale = Vector2.ONE * s * sink
+	# จมเข้าประตู: หดเข้าหากลางวงประตู (ฐานยกขึ้นตามขนาดที่หด)
+	_vel.position = Vector2(x - 24.0 * s * sink, _ground() - 83.0 * s * sink + 2 - 10.0 * _unit() * ease(_enter, 1.5))
+
+
+## จุดกลางตัวเวลตามแนวนอนตอนนี้ (เดินอยู่ก็ตามไปด้วย)
+func _vel_center_x() -> float:
+	if _walk < 0.0:
+		return _vel_x()
+	return lerpf(_vel_x(), _gate_stop_x(), clampf(_walk, 0.0, 1.0))
+
+
+## เดินเข้าประตูทีละเฟรม (เรียกจาก _process)
+func _step_walk(delta: float) -> void:
+	if _walk < 1.0:
+		_walk = minf(1.0, _walk + delta / _walk_seconds)
+		if _vel_walk_tex != null:
+			_vel.texture = _vel_walk_tex
+			_vel.hframes = VEL_WALK_FRAMES
+			_vel.frame = int(_time * VEL_WALK_FPS) % VEL_WALK_FRAMES
+		_vel.flip_h = true # แผ่นเดินหันขวา — กลับด้านให้เดินไปทางซ้ายหาประตู
+		_vel.offset = Vector2(0, -absf(sin(_time * VEL_WALK_FPS * PI * 0.5)) * 2.0)
+		if _walk >= 1.0:
+			# ถึงหน้าประตู: หันหลังให้กล้อง ประตูขยายรับ
+			_vel.texture = _vel_back_tex
+			_vel.hframes = 1
+			_vel.frame = 0
+			_vel.offset = Vector2.ZERO
+			_gate_flare = 1.0
+	elif _enter < 1.0:
+		_enter = minf(1.0, _enter + delta / 0.5)
+		_vel.modulate = Color(1.0 + _enter, 1.0 + _enter * 0.8, 1.0 + _enter * 0.3, 1.0 - ease(_enter, 2.2))
+		if _enter >= 1.0:
+			_vel_gone = true
+			_vel.visible = false
+			PixelFx.spawn(_fx, "commit_sparkle", Vector2(_portal_x(), _ground() - 4.0 * _unit()), _unit() * 0.8)
+			_caption = "เวลก้าวเข้าสู่มิติ %s แล้ว" % _gate_dimension
+	_place_vel()
 
 
 func vault_point() -> Vector2:
@@ -473,7 +611,16 @@ func _process(delta: float) -> void:
 		if _holy <= 0.0:
 			_apply_deferred()
 	_calm = move_toward(_calm, 1.0 if _has_waves and _threat == 0 else 0.0, delta * 1.5)
-	if _portal != null:
+	_gate_flare = maxf(0.0, _gate_flare - delta * 1.8)
+	if _portal_room and _portal != null:
+		# ประตูมิติ: ม่วงที่หลับ (หมุนช้า หม่นนิด ๆ) → ตื่นเป็นทองและใหญ่ขึ้น ขยายวาบเมื่อถูกปลุก/เวลก้าวเข้าไป
+		var grow := _unit() * 0.55 * lerpf(1.0, 1.3, _gate_open) * (1.0 + 0.2 * sin(_gate_flare * PI))
+		_portal.scale = Vector2.ONE * grow
+		_portal.modulate = Color(0.85, 0.8, 1.0, 0.9 * (1.0 - _gate_open))
+		if _gold_gate != null:
+			_gold_gate.scale = Vector2.ONE * grow
+			_gold_gate.modulate = Color(1.15, 1.1, 1.0, _gate_open)
+	elif _portal != null:
 		# ประตูสงบ: หดลงและหม่น · มีของให้ทำลาย: เต็มขนาดและสว่าง
 		_portal.scale = Vector2.ONE * _unit() * 0.55 * lerpf(1.0, 0.55, _calm)
 		_portal.modulate = Color.WHITE.lerp(Color(0.45, 0.4, 0.6, 0.6), _calm)
@@ -510,7 +657,9 @@ func _process(delta: float) -> void:
 		var synced := _sync_text.is_empty()
 		_vault.modulate = Color.WHITE if synced else Color(0.85, 0.45, 0.5, 0.65 + 0.25 * sin(_time * 6.0))
 		_vault.scale = Vector2.ONE * _unit() * 0.5 * (1.0 + 0.35 * sin(_vault_flare * PI))
-	if _vel.texture != null:
+	if _walk >= 0.0:
+		_step_walk(delta)
+	elif _vel.texture != null:
 		_vel.texture = _vel_hurt_tex if _vel_hurt > 0.4 else _vel_idle
 		_vel.modulate = Color(1, 0.55, 0.6).lerp(Color.WHITE, 1.0 - _vel_hurt) if _vel_hurt > 0.0 else Color.WHITE
 		if _blink > 0.0:
@@ -536,10 +685,14 @@ func _draw() -> void:
 		draw_string(_font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, RoomView.dimension_color(label))
 	if _holy > 0.0:
 		_draw_holy_light(u, g)
-	# เงาใต้เท้าเวล (วงรีพิกเซลบนขอบพื้น)
-	var vx := _vel_x()
-	draw_rect(Rect2(vx - 9.0 * u, g, 18.0 * u, u), Color(0, 0, 0, 0.3))
-	draw_rect(Rect2(vx - 6.0 * u, g, 12.0 * u, u), Color(0, 0, 0, 0.25))
+	if _portal_room and _gate_open > 0.0:
+		_draw_gate_light(u, g)
+	# เงาใต้เท้าเวล (วงรีพิกเซลบนขอบพื้น) — ตามเวลไปตอนเดิน หายไปเมื่อเวลก้าวเข้าประตูแล้ว
+	if not _vel_gone:
+		var vx := _vel_center_x()
+		var fade := 1.0 - _enter
+		draw_rect(Rect2(vx - 9.0 * u, g, 18.0 * u, u), Color(0, 0, 0, 0.3 * fade))
+		draw_rect(Rect2(vx - 6.0 * u, g, 12.0 * u, u), Color(0, 0, 0, 0.25 * fade))
 	if _bare:
 		_draw_alarm(u)
 	if not _caption.is_empty():
@@ -614,6 +767,16 @@ func _draw_holy_light(u: float, g: float) -> void:
 			var top := g * float(s) / steps
 			draw_rect(Rect2(bx, top, w, g / steps), Color(gold, band[2] * float(s + 1) / steps))
 	draw_rect(Rect2(hx - 16.0 * u, g, 32.0 * u, u), Color(1.0, 0.92, 0.6, 0.85 * _holy))
+
+
+## แสงทองจากประตูมิติที่ตื่นแล้วส่องพื้นหิน: แถบแสงเป็นขั้นพิกเซล กว้างสุดใต้ประตู จางออกไปทางขวา
+func _draw_gate_light(u: float, g: float) -> void:
+	var gold := RoomView.dimension_color(_gate_dimension)
+	var x := _portal_x()
+	for band: Array in [[30.0, 0.4], [60.0, 0.2], [110.0, 0.08]]:
+		var reach: float = band[0] * u
+		draw_rect(Rect2(x - reach * 0.4, g, reach * 1.4, u), Color(gold, float(band[1]) * _gate_open))
+	draw_rect(Rect2(x - 14.0 * u, g - u, 28.0 * u, u), Color(gold.lightened(0.3), 0.35 * _gate_open))
 
 
 ## ยังไม่มีคัมภีร์: เครื่องหมาย "!" กะพริบข้างหัวเวล — คลื่นจะซัดใส่เวลตรง ๆ

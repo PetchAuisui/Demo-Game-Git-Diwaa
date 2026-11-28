@@ -2,8 +2,8 @@ class_name RoomSpellStage
 extends RefCounted
 ## ฉากของคาถาในห้อง: ทุกคาถาหลักของแต่ละด่านมี "ช่วงเวลาเด่น" ของตัวเองบนเฟอร์นิเจอร์และลานโกลาหล
 ## เหตุ → การปะทะ → ผล เสมอ (เวลร่าย → พลังวิ่งไปที่เป้า → เป้าตอบสนอง) ไม่ใช่สติกเกอร์ลอย ๆ
-##   git init      ห้องหลับ (ซูมใกล้) ประตูมิติผนึกเหนือแท่น → ประกายคาถาจุดอักขระ ประตูแยกเป็นแสงทอง → แสงปลุกห้อง
-##                 → คัมภีร์ข้ามมาจากมิติ main ประตูหุบหายเข้าไปในคัมภีร์ (ห้องที่ไม่มีประตู: วงเวทกาง → คัมภีร์ร่วงลงมา)
+##   git init      ห้องหลับ (ซูมใกล้) ประตูมิติม่วงบนลานยังหลับ → ประกายคาถาปลุกประตูเป็นทอง → แสงปลุกห้อง
+##                 → คัมภีร์ลอยออกจากประตูลงแท่น → เวลเดินเข้าประตูสู่มิติ main (ห้องที่ไม่มีประตู: วงเวทกาง → คัมภีร์ร่วงลงมา)
 ##   git clone     ประตูคลังเวทเปิดเหนือแท่น → คัมภีร์ลอยออกจากประตูลงมาประทับ
 ##   git status    แสงตะเกียงกวาดทั้งห้อง (ห้องมืดถูกเปิดเผย)
 ##   git log       หน้าประวัติปลิวออกจากคัมภีร์
@@ -136,7 +136,7 @@ func _wait(seconds: float) -> void:
 ##   1.9–2.7  แสงคัมภีร์กวาดลานเผาภูต แล้วประตูโกลาหลสงบ
 ## ห้องที่ตื่นอยู่แล้ว (ไม่ใช่ห้องหลับ): วงเวทกางบนแท่น → ลำแสง → คัมภีร์ลงแท่น
 func _tome_born(effect: Dictionary) -> void:
-	if _view.portal_gate() != null:
+	if _view.lane().is_portal_room():
 		_tome_through_portal(effect)
 		return
 	_view.hold_scene(3.0)
@@ -178,44 +178,67 @@ func _tome_born(effect: Dictionary) -> void:
 		fade.tween_callback(circle.queue_free)
 
 
-## git init ในห้องที่มีประตูมิติผนึก (ด่าน git init, ~2.6 วินาที) — ไม่มีภูต ไม่มีคลื่น ช่วงเวลานี้คือการเปิดมิติแรก:
-##   0.0–0.3  เวลยกมือ ประกายทองพุ่งจากมือไปที่รอยแยกกลางประตู (เล็งตำแหน่งบนจอขณะกล้องยังซูมอยู่)
-##   0.3–0.65 ประกายกระทบผนึก อักขระแปดตัวรอบวงติดไฟทีละตัว
-##   0.65     ผนึกแตก: หยุดภาพชั่วครู่ แสงวาบเป็นกากบาท รอยแยกถ่างเป็นวงรีแสงสีมิติ main ด้านในหมุนวน
-##   0.95–1.95 แสงจากประตูแผ่เป็นวงไปทั่วห้อง ของแต่ละชิ้นตื่นเมื่อแสงผ่าน กล้องถอยกลับขนาดจริง
-##   1.95–2.5 คัมภีร์ข้ามมาจากในประตู (ขยายจากเล็กแล้วลงประทับแท่น) ประตูหุบเข้าเป็นเส้นแสงตามหลัง
-##   2.5      กระทบ: หยุดภาพ ประกาย ห้องสั่น ชื่อคาถาขึ้น หัวห้องเปลี่ยนเป็นมิติ main — มิตินั้นถูกเก็บไว้ในคัมภีร์
+## git init ในห้องประตูมิติ (ด่าน git init) — ไม่มีภูต ไม่มีคลื่น ช่วงเวลานี้คือการเปิดทางสู่มิติแรก:
+##   0.0–0.3  เวลยกมือ ประกายทองพุ่งจากมือไปที่ประตูวนสีม่วงทางซ้ายของลาน
+##   0.3–0.75 ประตูขยายวาบ หยุดภาพชั่วครู่ ม่วงกลายเป็นทองของมิติ main แสงทองส่องพื้นหิน
+##   0.75–1.75 แสงจากประตูแผ่เป็นวงไปทั่วห้อง ของแต่ละชิ้นตื่นเมื่อแสงผ่าน กล้องถอยกลับขนาดจริง
+##   1.75–2.4 คัมภีร์ลอยโค้งออกจากประตูขึ้นไปลงแท่น (เล็กแล้วขยายเต็มเล่ม) มีแสงไหลตาม
+##   2.4      กระทบ: หยุดภาพ ประกาย ห้องสั่น ชื่อคาถาขึ้น หัวห้องเปลี่ยนเป็นมิติ main
+##   2.7–     เวลเดินไปหน้าประตู หันหลัง แล้วก้าวจมหายเข้าไปในมิติ main
 func _tome_through_portal(effect: Dictionary) -> void:
-	var landing := 2.5
-	_view.hold_scene(landing + 0.5)
-	_view.lane().hold_imps(landing) # คำบรรยายในลานเปลี่ยนตอนคัมภีร์ประทับ ไม่ใช่ตอนเริ่มร่าย
+	var lane := _view.lane()
+	var landing := 2.4
+	var walk_at := landing + 0.3
+	_view.hold_scene(walk_at + lane.walk_duration() + 0.2)
+	lane.hold_imps(landing) # คำบรรยายในลานเปลี่ยนตอนคัมภีร์ประทับ ไม่ใช่ตอนเริ่มร่าย
 	_view.begin_wake()
-	var gate := _view.portal_gate()
-	var pedestal := _view.furniture(TOME)
 	var u := _u()
-	var core := _view.portal_center()
-	_view.lane().vel_cast()
-	_bolt(_lane_point(_view.lane().vel_hand()), _view.camera_point(core), Color(1.4, 1.2, 0.7), 0.3)
+	var gate_global := lane.global_position + lane.gate_point()
+	var gate := _view.to_fx(gate_global)
+	lane.vel_cast()
+	_bolt(_lane_point(lane.vel_hand()), gate, Color(1.4, 1.2, 0.7), 0.3)
 	await _wait(0.3)
-	# ประกายนี้มีจุดหมุนที่ฐาน (แสงพุ่งขึ้นจากจุดนั้น) — เลื่อนลงให้กลางประกายอยู่ตรงรอยแยก
-	PixelFx.spawn(_fx(), "stage_sparkle", _view.camera_point(core) + Vector2(0, 40.0 * u * 0.8), u * 0.8)
-	gate.ignite(0.35)
-	_view.shake(2.0)
-	await _wait(0.35)
 	PixelFx.hit_stop(_view.get_tree(), 0.07)
-	gate.tear_open(0.4)
-	_view.shake(6.0)
-	await _wait(0.3)
-	await _wait(_view.wake_room(core))
-	# คัมภีร์โผล่จากกลางประตู (เริ่มสูงกว่าที่วางเท่ากับระยะถึงจุดกลางประตู) แล้วประตูหุบตามหลัง
-	pedestal.tome_born(maxf(0.0, pedestal.tome_global().y - core.y), 0.55)
-	gate.seal_shut(0.55)
-	await _wait(0.55)
+	lane.open_gate(0.45)
+	_view.shake(5.0)
+	await _wait(0.45)
+	await _wait(_view.wake_room(gate_global))
+	await _tome_flight(gate, _tome_point(), 0.65)
+	var pedestal := _view.furniture(TOME)
+	pedestal.tome_born(0.0, 0.05)
+	pedestal.page_written()
 	PixelFx.hit_stop(_view.get_tree(), 0.08)
 	PixelFx.spawn(_fx(), "commit_sparkle", _top(TOME), u * 1.2)
 	_view.shake(6.0)
 	_view.finish_wake()
 	_view.announce(effect)
+	await _wait(walk_at - landing)
+	lane.walk_into_gate()
+
+
+## คัมภีร์ลอยโค้งจาก a (ประตูมิติ) ไป b (ที่วางบนแท่น): เริ่มเล็ก ขยายเต็มเล่มตอนถึง โยกเล็กน้อย มีแสงไหลตามหลัง
+func _tome_flight(a: Vector2, b: Vector2, seconds: float) -> void:
+	var texture: Texture2D = load(RoomView.TOME_TEXTURE) if ResourceLoader.exists(RoomView.TOME_TEXTURE) else null
+	if texture == null:
+		return
+	var pedestal := _view.furniture(TOME)
+	var full := 26.0 * pedestal.pixel_unit() / float(texture.get_height())
+	var tome := Sprite2D.new()
+	tome.texture = texture
+	tome.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tome.position = a
+	tome.scale = Vector2.ONE * full * 0.35
+	_fx().add_child(tome)
+	var lift := Vector2(lerpf(a.x, b.x, 0.3), minf(a.y, b.y) - 50.0 * _u())
+	_stream(a, b, 4, Color("ffe07a"))
+	var tw := tome.create_tween()
+	tw.tween_method(func(t: float) -> void:
+		var e := ease(t, -1.6)
+		tome.position = a.lerp(lift, e).lerp(lift.lerp(b, e), e)
+		tome.scale = Vector2.ONE * full * lerpf(0.35, 1.0, e)
+		tome.rotation = sin(t * PI * 2.0) * 0.18 * (1.0 - t), 0.0, 1.0, seconds)
+	await tw.finished
+	tome.queue_free()
 
 
 ## git clone: ประตูคลังเวทเปิดเหนือแท่น แล้วคัมภีร์ (พร้อมประวัติทั้งเล่ม) ลอยลงมาประทับ

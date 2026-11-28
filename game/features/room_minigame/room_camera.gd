@@ -64,11 +64,6 @@ func _ready() -> void:
 	add_child(_caption)
 
 
-## คำบรรยายบนภาพซูม (เช่น ห้องที่มีประตูมิติผนึกอยู่เหนือแท่น)
-func set_caption(text: String) -> void:
-	_caption.text = text
-
-
 func close_up() -> void:
 	_leaving = false
 	_zoom = ZOOM_IN
