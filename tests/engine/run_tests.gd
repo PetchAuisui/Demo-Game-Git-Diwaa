@@ -76,6 +76,7 @@ func _run() -> void:
 	await _test("room: waves never corrupt clue notes, and cursed text stays readable", _t_room_notes_safe)
 	await _test("status labels: room tags and Miura's translation match git status", _t_status_labels)
 	await _test("fragment ledger: levels 4-15 each still award their own scroll fragment", _t_fragment_ledger)
+	await _test("level select: 24 magic-world cards, Act 3 has 4 floors, no untaught commands", _t_level_select_cards)
 
 	FsUtil.delete_recursive(_test_root)
 	if not _failures.is_empty():
@@ -86,6 +87,23 @@ func _run() -> void:
 		return
 	print("\n%d/%d real-Git integration tests passed" % [_passed, _total])
 	quit(0)
+
+
+func _t_level_select_cards() -> void:
+	var stages: Array[Dictionary] = LevelSelectView.TOWER_STAGES
+	_check(stages.size() == 24, "level select should have 24 cards, got %d" % stages.size())
+	var per_act := {1: 0, 2: 0, 3: 0}
+	for i in range(stages.size()):
+		var stg: Dictionary = stages[i]
+		_check(int(stg["id"]) == i + 1, "card %d has id %s" % [i + 1, stg["id"]])
+		per_act[int(stg["act"])] += 1
+		for key in ["title", "cmd", "desc"]:
+			var text := str(stg[key])
+			for banned in ["git ", "--", "Squash", "PR", "Merge", "rebase", "grep"]:
+				_check(not text.contains(banned), "card %d %s should use magic-world words, got '%s'" % [i + 1, key, text])
+	_check(per_act[1] == 15 and per_act[2] == 5 and per_act[3] == 4, "cards per act should be 15/5/4, got %s" % per_act)
+	_check(str(stages[0]["title"]) == "ปลุกวงเวท" and str(stages[0]["cmd"]) == "คาถาวัดพลัง · คาถาประกาศนาม")
+	_check(str(stages[23]["title"]).contains("FINAL"), "the final card (ending follows it) should be the last Act 3 card")
 
 
 func _t_fragment_ledger() -> void:
