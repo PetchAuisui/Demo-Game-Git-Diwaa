@@ -3,6 +3,8 @@ extends PanelContainer
 
 ## แผงภารกิจของด่านที่แสดงทับพื้นที่กลางของ Sandbox: ขั้นที่ ชื่อภารกิจ เรื่องย่อ
 ## เช็กลิสต์ภารกิจ ข้อความตอบกลับเมื่อพิมพ์ผิด ปุ่มคำใบ้ และปุ่มไปต่อเมื่อทำครบ
+## ปุ่มคำใบ้เปิดทีละระดับ (แผน §4.7): กดครั้งแรก = ระดับ 1 กดอีกครั้ง = ระดับถัดไป เปิดครบแล้วกด = ซ่อน
+## จำนวนระดับถูกตัดตาม Act แล้วใน LevelMission · เปลี่ยนเป้าหมายแล้วเริ่มนับระดับใหม่
 ## ไม่ตรวจคำสั่งเอง: รับ LevelMission มาแสดงและเรียก refresh() เมื่อสถานะเปลี่ยน
 
 signal continue_pressed
@@ -26,12 +28,18 @@ var _story_label: Label
 var _rows_box: VBoxContainer
 var _hint_button: Button
 var _hint_label: Label
+var _hint_button_text: Label
 var _feedback_label: Label
 var _complete_box: VBoxContainer
 var _complete_label: Label
 var _continue_button: Button
 var _feedback_tween: Tween
-var _hint_visible := false
+## จำนวนระดับคำใบ้ที่เปิดอยู่ของเป้าหมายปัจจุบัน (0 = ซ่อน)
+var _hint_level := 0
+## เป้าหมายที่ _hint_level นับอยู่ — เปลี่ยนเป้าหมายแล้วรีเซ็ต
+var _hint_objective_id := ""
+## ระดับสูงสุดที่ผู้เล่นเคยเปิดในขั้นนี้ (ไม่ลดลงเมื่อซ่อน/เปลี่ยนเป้าหมาย)
+var _max_hint_level_opened := 0
 var _retry_mode := false
 
 
@@ -60,7 +68,9 @@ func setup(mission: LevelMission) -> void:
 	_badge_label.text = "ด่านที่ %d · %d/%d" % [mission.level_number, mission.step, mission.total_steps]
 	_title_label.text = mission.title
 	_story_label.text = mission.story
-	_hint_visible = false
+	_hint_level = 0
+	_hint_objective_id = ""
+	_max_hint_level_opened = 0
 	_retry_mode = false
 	_complete_box.visible = false
 	_feedback_label.text = ""
@@ -89,9 +99,41 @@ func refresh() -> void:
 		_rows_box.add_child(_build_row(str(objective.get("short", objective["text"])), done, is_current))
 
 	var finished := _mission.is_complete()
+	var current_id := "" if current.is_empty() else str(current["id"])
+	if current_id != _hint_objective_id:
+		_hint_objective_id = current_id
+		_hint_level = 0
+	var levels := _current_hints()
+	_hint_level = mini(_hint_level, levels.size())
 	_hint_button.visible = not finished
-	_hint_label.visible = _hint_visible and not finished
-	_hint_label.text = str(current.get("hint", ""))
+	_hint_button_text.text = "คำใบ้" if _hint_level == 0 or levels.size() <= 1 \
+			else "คำใบ้ %d/%d" % [_hint_level, levels.size()]
+	_hint_label.visible = _hint_level > 0 and not finished
+	_hint_label.text = "\n".join(levels.slice(0, _hint_level))
+
+
+## จำนวนระดับคำใบ้ที่เปิดอยู่ตอนนี้ (0 = ซ่อน)
+func hint_level() -> int:
+	return _hint_level
+
+
+## ระดับคำใบ้สูงสุดที่เคยเปิดในขั้นนี้
+func max_hint_level_opened() -> int:
+	return _max_hint_level_opened
+
+
+## กดปุ่มคำใบ้: เปิดระดับถัดไป หรือซ่อนเมื่อเปิดครบแล้ว
+func reveal_next_hint() -> void:
+	var count := _current_hints().size()
+	_hint_level = _hint_level + 1 if _hint_level < count else 0
+	_max_hint_level_opened = maxi(_max_hint_level_opened, _hint_level)
+	refresh()
+
+
+func _current_hints() -> Array[String]:
+	if _mission == null:
+		return []
+	return _mission.hints_for(_mission.current_objective())
 
 
 ## แสดงข้อความตอบกลับสั้น ๆ (เช่น เตือนพิมพ์ผิด / ยืนยันว่าทำสำเร็จ) แล้วจางหายเอง
@@ -113,7 +155,7 @@ func show_feedback(text: String, is_error: bool = false) -> void:
 func show_complete(message: String, button_text: String) -> void:
 	_retry_mode = false
 	_complete_label.add_theme_color_override("font_color", DONE_COLOR)
-	_hint_visible = false
+	_hint_level = 0
 	_complete_label.text = message
 	_continue_button.text = button_text
 	_complete_box.visible = true
@@ -203,6 +245,7 @@ func _build() -> void:
 		hint_text.add_theme_font_override("font", _font_bold)
 	hint_text.add_theme_font_size_override("font_size", 16)
 	hint_row.add_child(hint_text)
+	_hint_button_text = hint_text
 
 	_hint_button.mouse_entered.connect(func():
 		hint_icon.modulate = Color(1.0, 0.9, 0.5, 1.0)
@@ -296,8 +339,7 @@ func _build_row(text: String, done: bool, is_current: bool) -> Control:
 
 
 func _on_hint_pressed() -> void:
-	_hint_visible = not _hint_visible
-	refresh()
+	reveal_next_hint()
 
 
 func _make_label(font_size: int, color: Color, bold: bool) -> Label:
