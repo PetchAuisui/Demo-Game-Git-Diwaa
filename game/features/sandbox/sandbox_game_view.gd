@@ -478,6 +478,7 @@ func _on_room_retry() -> void:
 func _apply_contextual_panels() -> void:
 	_files_panel.visible = _mission.shows_panel("files")
 	_git_graph_panel.visible = _mission.shows_panel("graph")
+	_git_graph_panel.set_floor(_mission.level_number)
 
 
 func _dock_mission_panel_above_files() -> void:

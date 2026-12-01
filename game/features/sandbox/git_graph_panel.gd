@@ -5,7 +5,7 @@ extends PanelContainer
 
 signal commit_selected(commit_id: String)
 
-@export var panel_title: String = "แผนผัง GIT GRAPH"
+@export var panel_title: String = "ม้วนประวัติ"
 @export var empty_text: String = "ยังไม่มี Commit\nสร้าง repository และ commit แล้วประวัติจะแสดงที่นี่"
 
 var _title_label: Label
@@ -50,6 +50,15 @@ func _ready() -> void:
 	set_empty_state()
 
 
+## ตั้งชื่อแผงตามชั้น: ชั้น 1–9 = "ม้วนประวัติ" / ชั้น 10+ (เริ่มมีมิติ) = "แผนที่มิติ"
+func set_floor(level_number: int) -> void:
+	panel_title = "แผนที่มิติ" if level_number >= 10 else "ม้วนประวัติ"
+	if _title_label == null:
+		return
+	var count_sep := _title_label.text.find(" · ")
+	_title_label.text = panel_title + (_title_label.text.substr(count_sep) if count_sep >= 0 else "")
+
+
 ## เพิ่มปุ่มหรือตัวควบคุมที่มุมขวาของหัวพาเนล (เจ้าของพาเนลเป็นคนเลือกว่าจะใส่อะไร)
 func add_header_action(action: Control) -> void:
 	_header_actions.add_child(action)
@@ -84,7 +93,7 @@ func set_commits(commits: Array[CommitGraphDisplayNode]) -> void:
 	_scroll.visible = true
 	_details.visible = true
 	_canvas.set_layout(CommitGraphLayout.new(commits))
-	_title_label.text = "%s  ·  %d คอมมิต" % [panel_title, commits.size()]
+	_title_label.text = "%s · %d การจารึก" % [panel_title, commits.size()]
 
 
 func set_snapshot(snapshot: GitRepositorySnapshot) -> void:
