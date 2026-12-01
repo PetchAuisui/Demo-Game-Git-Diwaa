@@ -238,9 +238,12 @@ func _t_version_and_config() -> void:
 
 func _t_unsafe_commands() -> void:
 	await _reject("pwd", "start with 'git'")
-	await _reject("git help", "not enabled")
+	await _reject("git help", GitCommandPolicy.NOT_TAUGHT_REJECTION % "help")
 	await _reject("git add ../outside.txt", "escapes")
-	await _reject("git --git-dir=/tmp status", "not enabled")
+	await _reject("git --git-dir=/tmp status", GitCommandPolicy.NOT_TAUGHT_REJECTION % "--git-dir=/tmp")
+	await _reject("git checkout main", GitCommandPolicy.CHECKOUT_REJECTION)
+	for command in ["stash", "rebase main", "cherry-pick abc", "revert HEAD", "tag v1"]:
+		await _reject("git " + command, "ไม่อยู่ในตำราของหอคอยนี้")
 	await _reject("git remote add origin https://example.com/repo.git", "https://magic-vault.com/user/my-project.git")
 	await _reject("git remote add origin https://git-diwaa.local/other.git", "registered")
 
