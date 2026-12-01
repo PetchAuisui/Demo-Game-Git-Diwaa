@@ -19,7 +19,9 @@ const GUIDE_COLOR := Color(0.36, 0.42, 0.64, 0.9)
 const DRAG_TYPE := "workspace_entry"
 const DROP_HIGHLIGHT := Color(0.98, 0.72, 0.28, 0.22)
 
-@export var panel_title: String = "FILES — พื้นที่ทำงาน"
+@export var panel_title: String = "ผ้าปูเวท"
+## หัวแผงระหว่างเปิดไฟล์แก้ใน editor (โหมดแก้อักขระ)
+@export var editing_title: String = "ผ้าปูเวท · แก้อักขระ"
 @export var empty_message: String = "ยังไม่มีไฟล์"
 
 var _title_label: Label
@@ -384,6 +386,7 @@ func show_file(file_path: String, content: String) -> void:
 	_editor.text = content
 	_suppress_text_changed = false
 	_editor_path_label.text = file_path
+	_title_label.text = editing_title
 	_workspace_actions.visible = false
 	_navigator_surface.visible = false
 	_editor_surface.visible = true
@@ -526,6 +529,7 @@ func _show_empty_editor() -> void:
 	_suppress_text_changed = true
 	_editor.clear()
 	_suppress_text_changed = false
+	_title_label.text = panel_title
 	_workspace_actions.visible = true
 	_navigator_surface.visible = true
 	_editor_surface.visible = false
