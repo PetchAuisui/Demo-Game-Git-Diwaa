@@ -8,8 +8,8 @@ signal command_submitted(command: String)
 const THAI_LOG_FONT_PATH := "res://assets/fonts/ChakraPetch-Regular.ttf"
 const THAI_LOG_FONT_SIZE := 22
 
-@export var window_title: String = "●  ●  ●    TERMINAL — learner@diwaa:~/checkpoint-01"
-@export var prompt_prefix: String = "learner@diwaa:~ $"
+@export var window_title: String = "วงร่ายเวท · เวล"
+@export var prompt_prefix: String = "เวล ✦"
 
 var _title_label: Label
 var _hint_label: Label
