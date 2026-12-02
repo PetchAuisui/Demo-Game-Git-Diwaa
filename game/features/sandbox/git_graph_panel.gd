@@ -49,9 +49,10 @@ func _ready() -> void:
 			# Act 1–2: ไม่มีคาถาไหนใช้ hash จึงไม่แสดงเลข ID ในรายละเอียด
 			_details.text = "%s · %s\n%s" % [commit.author, GitTime.format_local(commit.authored_at), commit.subject]
 			_details.tooltip_text = ""
-		else:
-			_details.text = "%s · %s · %s\n%s" % [commit.short_id, commit.author, GitTime.format_local(commit.authored_at), commit.subject]
-			_details.tooltip_text = "%s\nParents: %s" % [commit.id, ", ".join(commit.parent_ids)]
+			# ไม่ส่ง commit_selected: ผู้ฟังจะร่ายคาถาที่ยังไม่ได้สอนและพิมพ์ hash ลงวงร่ายเวท
+			return
+		_details.text = "%s · %s · %s\n%s" % [commit.short_id, commit.author, GitTime.format_local(commit.authored_at), commit.subject]
+		_details.tooltip_text = "%s\nParents: %s" % [commit.id, ", ".join(commit.parent_ids)]
 		commit_selected.emit(commit.id))
 	_title_label.text = panel_title
 	set_empty_state()
