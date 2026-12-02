@@ -814,10 +814,13 @@ func _on_command_submitted(command: String) -> void:
 		# บางคำสั่ง (เช่น merge ที่ปะทะ) เขียนข้อความจริงลง stdout — แสดงให้ผู้เล่นเห็นข้อความ Git จริงเสมอ
 		if not result.standard_output.strip_edges().is_empty():
 			_terminal_panel.append_output(result.standard_output.strip_edges(false, true))
-		var error_message := result.standard_error.strip_edges(false, true) \
-				if not result.standard_error.strip_edges().is_empty() \
-				else "✗ คำสั่งล้มเหลว (exit %d)" % result.exit_code
-		_terminal_panel.append_error(error_message)
+		if not result.standard_error.strip_edges().is_empty():
+			_terminal_panel.append_error(result.standard_error.strip_edges(false, true))
+		# merge ที่ปะทะไม่ใช่ความล้มเหลว — เป็นจังหวะที่ผู้เล่นต้องตัดสินเอง (ข้อความ Git จริงแสดงไว้ครบด้านบนแล้ว)
+		if is_dimension_clash(result):
+			_terminal_panel.append_info("⚡ มิติปะทะ!")
+		elif result.standard_error.strip_edges().is_empty():
+			_terminal_panel.append_error("✗ คาถาไม่สำเร็จ")
 
 	# ช่องพิมพ์ยังล็อกอยู่จนกว่าโลกจะเดินจังหวะนี้เสร็จ (คลื่น/ของที่ปรากฏ) — กันคำสั่งถัดไปแทรกกลางทาง
 	var after := await _sandbox_service.inspect()
@@ -839,6 +842,12 @@ func _on_command_submitted(command: String) -> void:
 	await _refresh_state()
 	await _advance_room(trimmed)
 	_unlock_terminal()
+
+
+## คาถาที่ "ไม่สำเร็จ" เพราะมิติปะทะ (merge conflict) — Git จริงเขียนบรรทัด CONFLICT ลง stdout
+static func is_dimension_clash(result: GitCommandResult) -> bool:
+	return not result.success and (result.standard_output.contains("CONFLICT") \
+			or result.standard_error.contains("CONFLICT"))
 
 
 ## เปิดหน้าจารึก (editor ของ git commit) แล้วรอจนผู้เล่นบันทึก/ยกเลิก คืนข้อความที่เขียน ("" = ยกเลิก)
