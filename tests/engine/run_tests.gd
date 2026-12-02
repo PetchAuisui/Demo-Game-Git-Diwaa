@@ -77,6 +77,7 @@ func _run() -> void:
 	await _test("room: waves never corrupt clue notes, and cursed text stays readable", _t_room_notes_safe)
 	await _test("status labels: room tags and Miura's translation match git status", _t_status_labels)
 	await _test("fragment ledger: levels 4-15 each still award their own scroll fragment", _t_fragment_ledger)
+	await _test("terminal: a merge conflict is a dimension clash, other failures are not", _t_dimension_clash)
 	await _test("hints: multi-level hints capped by Act, legacy single hint, Miura auto-help off in Act 3", _t_hint_levels)
 	await _test("level select: 24 magic-world cards, Act 3 has 4 floors, no untaught commands", _t_level_select_cards)
 	await _test("graph: floors 1-20 hide commit hashes and show HEAD as a bookmark, not a label", _t_graph_story_mode)
@@ -1481,6 +1482,25 @@ func _t_status_labels() -> void:
 	_check(text.contains("บนแท่น (staged): altar.txt"), text)
 	_check(not text.contains("kept.txt"), "inscribed scrolls are not listed")
 	session.dispose()
+
+
+func _t_dimension_clash() -> void:
+	var session := await _fresh_session("dimension-clash")
+	if not _check(session != null, "session should start"):
+		return
+	await session.execute("git config --global user.name \"Vel\"")
+	await session.execute("git config --global user.email \"vel@magic-tower.local\"")
+	await session.execute("git init")
+	await _commit_file(session, "altar.txt", "core\n", "base")
+	await _run_git("git switch -c ice", session)
+	await _commit_file(session, "altar.txt", "ice\n", "ice core")
+	await _run_git("git switch main", session)
+	await _commit_file(session, "altar.txt", "fire\n", "fire core")
+	var clash := await session.execute("git merge ice")
+	_check(not clash.success, "conflicting merge should fail")
+	_check(SandboxGameView.is_dimension_clash(clash), "merge conflict should be a dimension clash")
+	_check(not SandboxGameView.is_dimension_clash(await session.execute("git switch no-such-dimension")),
+			"an ordinary failure is not a dimension clash")
 
 
 func _t_graph_story_mode() -> void:
