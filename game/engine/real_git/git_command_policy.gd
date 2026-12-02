@@ -7,6 +7,10 @@ const ALLOWED_COMMANDS: Array[String] = [
 	"branch", "switch", "merge", "clone", "remote", "fetch", "pull", "push",
 ]
 
+## ข้อความปฏิเสธภาษาโลกเวท (plan §4.2.1, §4.6) — ข้อผิดพลาดจริงจาก Git ไม่ผ่านตรงนี้ จึงคงเดิม
+const CHECKOUT_REJECTION := "คาถาเก่า checkout ถูกแยกเป็นประตูมิติ (switch) กับฟื้นคืน (restore) แล้ว"
+const NOT_TAUGHT_REJECTION := "คาถา %s ไม่อยู่ในตำราของหอคอยนี้ — ใช้ได้เฉพาะคาถาที่เรียนมาแล้ว"
+
 var _sandbox: GitSandbox
 var _remotes: RemoteRegistry
 
@@ -25,7 +29,7 @@ func validate(arguments: Array[String]) -> String:
 	if arguments[0] == "config":
 		return _validate_config(arguments)
 	if not ALLOWED_COMMANDS.has(arguments[0]):
-		return "Command 'git %s' is not enabled in Git-Diwaa." % arguments[0]
+		return _not_taught_message(arguments[0])
 
 	for argument in arguments:
 		if _is_process_escape_option(argument):
@@ -65,6 +69,13 @@ func validate(arguments: Array[String]) -> String:
 		"push":
 			return _validate_push(arguments)
 	return "Unsupported command."
+
+
+## ข้อความปฏิเสธคาถาที่เกมไม่สอน (stash, rebase, cherry-pick, revert, tag, checkout ฯลฯ)
+static func _not_taught_message(command: String) -> String:
+	if command == "checkout":
+		return CHECKOUT_REJECTION
+	return NOT_TAUGHT_REJECTION % command
 
 
 static func _validate_config(arguments: Array[String]) -> String:

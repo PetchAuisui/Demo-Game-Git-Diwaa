@@ -1,11 +1,11 @@
 class_name LevelSelectView
 extends Control
 
-## หน้าต่างแผนที่ไต่หอคอยเวทมนตร์ (Tower Ascension Roadmap - 40 Levels)
+## หน้าต่างแผนที่ไต่หอคอยเวทมนตร์ (Tower Ascension Roadmap - 24 Levels)
 ## รวมสไตล์ Dark Gothic Fantasy และโครงสร้าง Acts 1-3 ตาม Prototype
 ## Act 1: บันไดวนไต่หอคอย (01-15) - แท่นหินลอยได้สไตล์ Doodle Jump
 ## Act 2: โถงประจำชั้นทีม (16-20) - Collab Chamber Floor Mat เป็น Loop GitHub Flow
-## Act 3: ยอดหอคอยแก้ปัญหา (21-40) - Discrete Engineering Deck 5 คอลัมน์ พร้อมเงาปรมาจารย์ Git
+## Act 3: วิกฤตหอคอย (21-24) - แถวล่าง 2 ใบ บันไดขึ้นสู่ 23 แล้วยอดหอคอย 24 (FINAL) ตามด้วยฉากจบ
 
 ## ฉากบทสนทนาประจำด่าน และคัตซีนเปิดตัวด่าน 1
 const INSIDE_TOWER_CUTSCENE_SCENE := "res://features/cutscene/inside_tower_cutscene.tscn"
@@ -15,58 +15,36 @@ const SANDBOX_SCENE := "res://features/sandbox/sandbox_game_view.tscn"
 const START_SCENE := "res://features/start/start_view.tscn"
 
 const TOWER_STAGES: Array[Dictionary] = [
-	# ACT 1: Winding Tower Ascent (01-15) - ไต่หอคอยแบบเป็นธรรมชาติ กึ่งกลางสมมาตรหอคอย x=880 (Screen x=960)
-	{ "id": 1, "act": 1, "no": "01", "title": "git --version + git config", "cmd": "git --version", "desc": "ตั้งค่านามผู้ใช้งาน user.name และ user.email", "x": 880.0, "y": 5345.0, "width": 260.0, "has_scripture": true },
-	{ "id": 2, "act": 1, "no": "02", "title": "git init", "cmd": "git init", "desc": "ร่ายอาคมสร้าง Repository ว่างเปล่าเพื่อเริ่มต้นคลังตำรา", "x": 660.0, "y": 5120.0, "width": 220.0, "has_scripture": false },
-	{ "id": 3, "act": 1, "no": "03", "title": "git status", "cmd": "git status", "desc": "สำรวจสถานะม้วนคาถาทั้งหมดในพื้นที่ทำงานว่ามีสิ่งใดเปลี่ยนแปลง", "x": 570.0, "y": 4895.0, "width": 220.0, "has_scripture": false },
-	{ "id": 4, "act": 1, "no": "04", "title": "git add", "cmd": "git add .", "desc": "จัดเตรียมม้วนคาถาเข้าสู่ Staging Area ก่อนประทับตรา", "x": 760.0, "y": 4670.0, "width": 220.0, "has_scripture": false },
-	{ "id": 5, "act": 1, "no": "05", "title": "git commit", "cmd": "git commit -m", "desc": "ประทับตราขี้ผึ้งบันทึกประวัติศาสตร์ลง Git Graph ถาวร", "x": 940.0, "y": 4445.0, "width": 240.0, "has_scripture": true },
-	{ "id": 6, "act": 1, "no": "06", "title": "git log", "cmd": "git log", "desc": "กางผืนแผนที่สำรวจประวัติศาสตร์การบันทึกย้อนหลังในอดีต", "x": 1120.0, "y": 4220.0, "width": 220.0, "has_scripture": false },
-	{ "id": 7, "act": 1, "no": "07", "title": "git diff", "cmd": "git diff", "desc": "ส่องดูความแตกต่างของอักขระคาถาเทียบกับบันทึกเดิม", "x": 1180.0, "y": 3995.0, "width": 220.0, "has_scripture": false },
-	{ "id": 8, "act": 1, "no": "08", "title": "git restore", "cmd": "git restore <file>", "desc": "ยกเลิกการแก้ไขไฟล์ใน Working Directory กลับสู่สภาพเดิม", "x": 1000.0, "y": 3770.0, "width": 220.0, "has_scripture": false },
-	{ "id": 9, "act": 1, "no": "09", "title": "git reset", "cmd": "git reset HEAD~1", "desc": "ถอยจุดตรวจเช็กพอยต์กลับสู่สถานะก่อนหน้า", "x": 820.0, "y": 3545.0, "width": 220.0, "has_scripture": false },
-	{ "id": 10, "act": 1, "no": "10", "title": "git branch", "cmd": "git branch <name>", "desc": "เปิดมิติกิ่งก้านใหม่เพื่อพัฒนาคาถาโดยไม่กระทบเส้นหลัก", "x": 620.0, "y": 3320.0, "width": 240.0, "has_scripture": true },
-	{ "id": 11, "act": 1, "no": "11", "title": "git switch", "cmd": "git switch <branch>", "desc": "ย้ายจิตวิญญาณสลับไปมาระหว่างกิ่งก้านคาถาอย่างปลอดภัย", "x": 570.0, "y": 3095.0, "width": 220.0, "has_scripture": false },
-	{ "id": 12, "act": 1, "no": "12", "title": "git merge", "cmd": "git merge <branch>", "desc": "หลอมรวมพลังคาถาจากกิ่งก้านเข้าสู่สายหลัก", "x": 780.0, "y": 2870.0, "width": 220.0, "has_scripture": false },
-	{ "id": 13, "act": 1, "no": "13", "title": "git clone + git remote", "cmd": "git clone", "desc": "คัดลอกคลังตำราจากมิติต้นทางและเชื่อมต่อสายสัมพันธ์", "x": 1000.0, "y": 2645.0, "width": 220.0, "has_scripture": false },
-	{ "id": 14, "act": 1, "no": "14", "title": "git pull", "cmd": "git pull origin main", "desc": "ดึงการอัปเดตบทคาถาใหม่ล่าสุดจากหอคอยส่วนกลาง", "x": 1140.0, "y": 2420.0, "width": 220.0, "has_scripture": false },
-	{ "id": 15, "act": 1, "no": "15", "title": "git push (สู่โถงทีม)", "cmd": "git push origin main", "desc": "ส่งบันทึกคาถาขึ้นสู่หอคอยส่วนกลางให้ทุกคนร่วมใช้ (สู่โถงทีม)", "x": 880.0, "y": 2195.0, "width": 320.0, "has_scripture": true },
+	# ACT 1: Winding Tower Ascent (01-15) - ชื่อตอนในโลกเวท + ชื่อคาถาตัวเล็ก กึ่งกลางสมมาตรหอคอย x=880 (Screen x=960)
+	{ "id": 1, "act": 1, "no": "01", "title": "ปลุกวงเวท", "cmd": "คาถาวัดพลัง · คาถาประกาศนาม", "desc": "วัดพลังวงร่ายเวท แล้วประกาศนามและตราประทับให้ผู้เฝ้าประตูรู้จัก", "x": 880.0, "y": 5345.0, "width": 260.0, "has_scripture": true },
+	{ "id": 2, "act": 1, "no": "02", "title": "คัมภีร์เล่มแรก", "cmd": "คาถากำเนิดคัมภีร์", "desc": "ปลุกห้องที่หลับใหลให้ถือกำเนิดคัมภีร์เล่มแรกบนแท่น", "x": 660.0, "y": 5120.0, "width": 220.0, "has_scripture": false },
+	{ "id": 3, "act": 1, "no": "03", "title": "ผ้าปูที่มองไม่เห็น", "cmd": "คาถาหยั่งสถานะ", "desc": "จุดตะเกียงหยั่งสถานะ หาแผ่นที่ยังไร้ตราก่อนคลื่นจะมาถึง", "x": 570.0, "y": 4895.0, "width": 220.0, "has_scripture": false },
+	{ "id": 4, "act": 1, "no": "04", "title": "แท่นที่ต้องเลือก", "cmd": "คาถาวางขึ้นแท่น · คาถายกทั้งผืน", "desc": "เลือกเฉพาะชิ้นที่ต้องการขึ้นแท่นเตรียม ระวังของต้องห้ามปนมา", "x": 760.0, "y": 4670.0, "width": 220.0, "has_scripture": false },
+	{ "id": 5, "act": 1, "no": "05", "title": "พายุโกลาหล", "cmd": "คาถาจารึก · คาถาแก้หน้าล่าสุด", "desc": "จารึกของบนแท่นลงคัมภีร์ให้ทนพายุโกลาหล", "x": 940.0, "y": 4445.0, "width": 240.0, "has_scripture": true },
+	{ "id": 6, "act": 1, "no": "06", "title": "ประตูผนึก", "cmd": "คาถาคลี่ม้วนประวัติ · คาถาแผนที่มิติ", "desc": "คลี่ม้วนประวัติของอาจารย์ หาคำจารึกที่ไขประตูผนึก", "x": 1120.0, "y": 4220.0, "width": 220.0, "has_scripture": false },
+	{ "id": 7, "act": 1, "no": "07", "title": "อักขระกุญแจ", "cmd": "คาถาเทียบรอย · คาถาเทียบรอยบนแท่น", "desc": "เทียบรอยอักขระที่ถูกแก้กับคัมภีร์ เพื่อหาอักขระกุญแจ", "x": 1180.0, "y": 3995.0, "width": 220.0, "has_scripture": false },
+	{ "id": 8, "act": 1, "no": "08", "title": "คำสาปสองทาง", "cmd": "คาถาฟื้นคืน · คาถานำลงจากแท่น", "desc": "ล้างคำสาปบนผ้าปูและนำม้วนต้องสาปลงจากแท่นก่อนถูกจารึก", "x": 1000.0, "y": 3770.0, "width": 220.0, "has_scripture": false },
+	{ "id": 9, "act": 1, "no": "09", "title": "หน้ากระดาษต้องสาป", "cmd": "เวทย้อนกาล", "desc": "ย้อนกาลถอนหน้าคัมภีร์ที่จารึกคำสาปไปแล้ว", "x": 820.0, "y": 3545.0, "width": 220.0, "has_scripture": false },
+	{ "id": 10, "act": 1, "no": "10", "title": "มิติผี", "cmd": "คาถาแยกมิติ · คาถาปิดมิติ", "desc": "แยกมิติใหม่ให้ทดลองได้โดยไม่แตะมิติหลัก และปิดมิติผีที่ดูดพลัง", "x": 620.0, "y": 3320.0, "width": 240.0, "has_scripture": true },
+	{ "id": 11, "act": 1, "no": "11", "title": "ครึ่งกุญแจจันทรา", "cmd": "คาถาประตูมิติ · คาถาเปิดประตูมิติใหม่", "desc": "ก้าวข้ามประตูมิติไปตามหาครึ่งกุญแจที่ซ่อนอยู่อีกมิติ", "x": 570.0, "y": 3095.0, "width": 220.0, "has_scripture": false },
+	{ "id": 12, "act": 1, "no": "12", "title": "กุญแจสุริยันจันทรา", "cmd": "พิธีหลอมมิติ · คาถายุติพิธีหลอม", "desc": "หลอมสองมิติให้เป็นหนึ่ง และตัดสินเมื่ออักขระปะทะกัน", "x": 780.0, "y": 2870.0, "width": 220.0, "has_scripture": false },
+	{ "id": 13, "act": 1, "no": "13", "title": "คัมภีร์จากคลังเวท", "cmd": "คาถาคัดลอกคัมภีร์ · คาถาสายเชื่อม", "desc": "คัดลอกคัมภีร์จากคลังเวท และซ่อมสายเชื่อมที่ขาด", "x": 1000.0, "y": 2645.0, "width": 220.0, "has_scripture": false },
+	{ "id": 14, "act": 1, "no": "14", "title": "คัมภีร์ล้าหลัง", "cmd": "คาถาส่องคลัง · คาถาเรียกความรู้", "desc": "ส่องคลังเวทกลาง แล้วเรียกความรู้ใหม่มาให้คัมภีร์ทันกัน", "x": 1140.0, "y": 2420.0, "width": 220.0, "has_scripture": false },
+	{ "id": 15, "act": 1, "no": "15", "title": "ประตูสู่คลังเวทกลาง", "cmd": "คาถาผูกสายเชื่อม · คาถาส่งผ่านประตูเวท", "desc": "ผูกสายเชื่อมสู่คลังเวทกลาง แล้วส่งคัมภีร์ผ่านประตูเวท", "x": 880.0, "y": 2195.0, "width": 320.0, "has_scripture": true },
 
-	# ACT 2: Collab Chamber Loop (16-20) - โถงประจำชั้นทีม GitHub Flow ขยายระยะห่างสมมาตรกึ่งกลาง x=880
-	{ "id": 16, "act": 2, "no": "16", "title": "GitHub Flow (พบผู้พิทักษ์)", "cmd": "branch ➔ pr ➔ merge", "desc": "เรียนรู้วงจรการทำงานร่วมกันแบบสากลตั้งแต่แยกกิ่งจนถึงรวมงาน", "x": 880.0, "y": 1445.0, "width": 240.0, "has_scripture": true },
-	{ "id": 17, "act": 2, "no": "17", "title": "Pull Request", "cmd": "Create PR", "desc": "ยื่นคำร้องขอรวมคาถาให้เพื่อนร่วมทีมช่วยตรวจทานความถูกต้อง", "x": 1260.0, "y": 1625.0, "width": 220.0, "has_scripture": false },
-	{ "id": 18, "act": 2, "no": "18", "title": "Merge PR", "cmd": "Confirm Merge", "desc": "อนุมัติคำร้องและหลอมรวมโค้ดเข้าสู่สายหลักอย่างสมบูรณ์", "x": 1160.0, "y": 1835.0, "width": 220.0, "has_scripture": false },
-	{ "id": 19, "act": 2, "no": "19", "title": "Update PR & git fetch", "cmd": "git fetch", "desc": "อัปเดตข้อมูลมิติต้นทางโดยไม่รบกวนไฟล์งานที่กำลังพิมพ์", "x": 600.0, "y": 1835.0, "width": 220.0, "has_scripture": false },
-	{ "id": 20, "act": 2, "no": "20", "title": "Merge PR (Final Boss)", "cmd": "Squash & Merge", "desc": "รวมคอมมิตย่อยให้กลายเป็นบันทึกเดียวที่สะอาดเรียบร้อยก่อนขึ้นยอดหอคอย", "x": 500.0, "y": 1625.0, "width": 240.0, "has_scripture": true },
+	# ACT 2: คลังเวทกลาง (16-20) - ธรรมเนียมแห่งคลัง วนเป็นลูป ขยายระยะห่างสมมาตรกึ่งกลาง x=880
+	{ "id": 16, "act": 2, "no": "16", "title": "ธรรมเนียมแห่งคลัง", "cmd": "คาถาเปิดประตูมิติใหม่ · คาถาส่งมิติใหม่เข้าคลัง", "desc": "ประตูคลังปฏิเสธงานที่ส่งเข้ามิติหลักตรง ๆ — ต้องแยกมิติของตนแล้วส่งเข้าคลัง", "x": 880.0, "y": 1445.0, "width": 240.0, "has_scripture": true },
+	{ "id": 17, "act": 2, "no": "17", "title": "คำร้องต่อสภา", "cmd": "หน้าคลัง · ยื่นคำร้อง", "desc": "งานอยู่ในคลังแล้วแต่ยังไม่มีใครเห็น — ยื่นคำร้องต่อสภาจอมเวท", "x": 1260.0, "y": 1625.0, "width": 220.0, "has_scripture": false },
+	{ "id": 18, "act": 2, "no": "18", "title": "เสียงทักท้วง", "cmd": "คาถาเทียบรอย · คาถาส่งตามด้ายทอง", "desc": "ผู้พิทักษ์ขอให้แก้สองจุด — จารึกหน้าใหม่ตามคำทักท้วงแล้วส่งตามด้ายทอง", "x": 1160.0, "y": 1835.0, "width": 220.0, "has_scripture": false },
+	{ "id": 19, "act": 2, "no": "19", "title": "คลังขยับไปไกล", "cmd": "คาถาส่องคลัง · พิธีหลอมมิติ", "desc": "จอมเวทอื่นหลอมคำร้องเข้ามิติหลักไปก่อน — ตามให้ทันแล้วตัดสินมิติปะทะ", "x": 600.0, "y": 1835.0, "width": 220.0, "has_scripture": false },
+	{ "id": 20, "act": 2, "no": "20", "title": "สภาอนุมัติ", "cmd": "หน้าคลัง · หลอมคำร้อง · คาถาปิดมิติ", "desc": "สภาอนุมัติคำร้อง — หลอมเข้าคลัง แล้วปิดมิติงานที่เสร็จแล้ว", "x": 500.0, "y": 1625.0, "width": 240.0, "has_scripture": true },
 
-	# ACT 3: Top Tower Deck (21-40) - บันไดวนคดเคี้ยวสลับซ้ายขวา (Serpentine Winding Deck with Gothic Ladders)
-	# แถวที่ 1 (21-25) จากซ้ายไปขวา
-	{ "id": 21, "act": 3, "no": "21", "title": "ตรวจสถานะก่อนเริ่มงาน", "cmd": "git status", "desc": "ตรวจสถานะ working tree ให้เรียบร้อยก่อนเริ่มแก้ปัญหา", "x": 280.0, "y": 1040.0, "width": 250.0, "has_scripture": false },
-	{ "id": 22, "act": 3, "no": "22", "title": "ตรวจสอบความแตกต่าง", "cmd": "git diff", "desc": "ส่องดูจุดเพี้ยนของโค้ดก่อนเริ่มแก้ไข", "x": 580.0, "y": 1040.0, "width": 250.0, "has_scripture": false },
-	{ "id": 23, "act": 3, "no": "23", "title": "คืนไฟล์ที่แก้ผิด", "cmd": "git restore", "desc": "กู้คืนไฟล์โค้ดที่พังกลับสู่สภาพเดิม", "x": 880.0, "y": 1040.0, "width": 250.0, "has_scripture": false },
-	{ "id": 24, "act": 3, "no": "24", "title": "นำไฟล์ลับออกจาก Stage", "cmd": "git restore --staged", "desc": "ปลดไฟล์ความลับออกจากสถานะเตรียมคอมมิต", "x": 1180.0, "y": 1040.0, "width": 250.0, "has_scripture": false },
-	{ "id": 25, "act": 3, "no": "25", "title": "แก้ไข Commit ล่าสุด", "cmd": "git commit --amend", "desc": "ซ่อมแซมคอมมิตล่าสุดโดยไม่สร้างขยะในประวัติ", "x": 1480.0, "y": 1040.0, "width": 250.0, "has_scripture": true },
-
-	# แถวที่ 2 (26-30) จากขวาไปซ้าย (26 อยู่ขวาสุดตรงกับ 25 มีบันไดเชื่อมขึ้นไป, 30 อยู่ซ้ายสุด)
-	{ "id": 26, "act": 3, "no": "26", "title": "ย้อน Commit เก็บงานไว้", "cmd": "git reset --soft", "desc": "ถอยประวัติแต่คงงานไว้ใน Staging Area", "x": 1480.0, "y": 800.0, "width": 250.0, "has_scripture": false },
-	{ "id": 27, "act": 3, "no": "27", "title": "ลบ Commit ทิ้งถาวร", "cmd": "git reset --hard", "desc": "ล้างโค้ดเสียทิ้งไปอย่างเด็ดขาด", "x": 1180.0, "y": 800.0, "width": 250.0, "has_scripture": false },
-	{ "id": 28, "act": 3, "no": "28", "title": "ย้ายงานออกจาก main", "cmd": "git switch -c", "desc": "ย้ายงานไปกิ่งฟีเจอร์ใหม่เพื่อปกป้องกิ่งหลัก", "x": 880.0, "y": 800.0, "width": 250.0, "has_scripture": false },
-	{ "id": 29, "act": 3, "no": "29", "title": "ค้นหา Commit ที่เกี่ยวข้อง", "cmd": "git log --grep", "desc": "สืบค้นหาบันทึกในอดีตตามคีย์เวิร์ดของปัญหา", "x": 580.0, "y": 800.0, "width": 250.0, "has_scripture": false },
-	{ "id": 30, "act": 3, "no": "30", "title": "วิเคราะห์ Commit Graph", "cmd": "git log --graph", "desc": "กางแผนผังสายฟ้าดูความเชื่อมโยงของทุกกิ่ง", "x": 280.0, "y": 800.0, "width": 250.0, "has_scripture": true },
-
-	# แถวที่ 3 (31-35) จากซ้ายไปขวา (31 อยู่ซ้ายสุดตรงกับ 30 มีบันไดเชื่อมขึ้นไป, 35 อยู่ขวาสุด)
-	{ "id": 31, "act": 3, "no": "31", "title": "ย้าย Commit ผิด Branch", "cmd": "git branch + reset", "desc": "ซ่อมแซมเส้นเวลา ย้ายคอมมิตไปกิ่งที่ถูกต้อง", "x": 280.0, "y": 560.0, "width": 250.0, "has_scripture": false },
-	{ "id": 32, "act": 3, "no": "32", "title": "รวม Feature Branch", "cmd": "git merge feature", "desc": "หลอมรวมฟีเจอร์เข้าสู่สายหลักอย่างเป็นระบบ", "x": 580.0, "y": 560.0, "width": 250.0, "has_scripture": false },
-	{ "id": 33, "act": 3, "no": "33", "title": "แก้ Merge Conflict", "cmd": "solve conflict", "desc": "เผชิญหน้าอสูร Conflict ตัดสินใจเลือกโค้ดที่ถูกต้อง", "x": 880.0, "y": 560.0, "width": 250.0, "has_scripture": false },
-	{ "id": 34, "act": 3, "no": "34", "title": "Clone โปรเจกต์ของทีม", "cmd": "git clone", "desc": "ดาวน์โหลดคลังตำราทีมและตรวจสอบ Remote", "x": 1180.0, "y": 560.0, "width": 250.0, "has_scripture": false },
-	{ "id": 35, "act": 3, "no": "35", "title": "แก้ URL ของ Remote", "cmd": "git remote set-url", "desc": "แก้ปัญหาต่อไม่ติดด้วยการเปลี่ยน URL เซิร์ฟเวอร์", "x": 1480.0, "y": 560.0, "width": 250.0, "has_scripture": true },
-
-	# แถวที่ 4 (36-40) จากขวาไปซ้าย (36 อยู่ขวาสุดตรงกับ 35 มีบันไดเชื่อมขึ้นไป, 40 อยู่ซ้ายสุด)
-	{ "id": 36, "act": 3, "no": "36", "title": "กู้คืน Remote origin", "cmd": "git remote add", "desc": "สร้างสายสัมพันธ์ใหม่หลังเผลอลบการเชื่อมต่อ", "x": 1480.0, "y": 320.0, "width": 250.0, "has_scripture": false },
-	{ "id": 37, "act": 3, "no": "37", "title": "รับอัปเดตจาก Remote", "cmd": "git pull --rebase", "desc": "ดึงงานเพื่อนร่วมทีมมาผสานโดยประวัติเป็นเส้นตรง", "x": 1180.0, "y": 320.0, "width": 250.0, "has_scripture": false },
-	{ "id": 38, "act": 3, "no": "38", "title": "ส่ง Feature ครั้งแรก", "cmd": "git push -u", "desc": "ตั้งค่า upstream tracking และส่งกิ่งงานขึ้นเซิร์ฟเวอร์", "x": 880.0, "y": 320.0, "width": 250.0, "has_scripture": false },
-	{ "id": 39, "act": 3, "no": "39", "title": "แก้ไขตาม Code Review", "cmd": "amend & push", "desc": "ปรับปรุงตามคำแนะนำของรุ่นพี่และส่งอัปเดต", "x": 580.0, "y": 320.0, "width": 250.0, "has_scripture": false },
-	{ "id": 40, "act": 3, "no": "40", "title": "กู้คืนคัมภีร์และปรมาจารย์ Git (FINAL)", "cmd": "release ➔ final", "desc": "ภารกิจสูงสุด: ผสานคัมภีร์โบราณ ปลดปล่อยปรมาจารย์ Git ผู้สาบสูญสู่ยอดหอคอย", "x": 280.0, "y": 320.0, "width": 250.0, "has_scripture": true },
+	# ACT 3: วิกฤตหอคอย (21-24) - ไม่มีคาถาใหม่ · แถวล่าง 21 -> 22 (ซ้ายไปขวา), บันไดฝั่งขวาขึ้นสู่ 23,
+	# แล้วกระโดดขึ้นยอดหอคอยสู่ 24 (FINAL) ตรงกึ่งกลาง x=880 — ฉากจบต่อจากการ์ดใบนี้
+	{ "id": 21, "act": 3, "no": "21", "title": "ห้องสมุดถูกรื้อ", "cmd": "คาถาที่เรียนมาแล้วเท่านั้น", "desc": "ภูตอาลักษณ์รื้อห้องสมุดทั้งคืน — แยกของจริงจากรอยของภูตก่อนคลื่นจะมาถึง", "x": 580.0, "y": 1040.0, "width": 250.0, "has_scripture": false },
+	{ "id": 22, "act": 3, "no": "22", "title": "นาฬิกาทรายแตก", "cmd": "คาถาที่เรียนมาแล้วเท่านั้น", "desc": "หน้าคัมภีร์ของหอคอยลุกเป็นไฟ — ดับไฟโดยไม่ให้งานทดลองหายไปจากทุกมิติ", "x": 1180.0, "y": 1040.0, "width": 250.0, "has_scripture": false },
+	{ "id": 23, "act": 3, "no": "23", "title": "สภาสองสำนัก", "cmd": "คาถาที่เรียนมาแล้วเท่านั้น", "desc": "ร่ายผนึกยอดหอคอยใหม่จากสองสำนัก — ระวังมิติที่สามที่มาแอบอ้าง", "x": 1180.0, "y": 680.0, "width": 250.0, "has_scripture": false },
+	{ "id": 24, "act": 3, "no": "24", "title": "คลังเวทถูกล้อม (FINAL)", "cmd": "คาถาที่เรียนมาแล้วเท่านั้น", "desc": "ภารกิจสุดท้าย: พายุโกลาหลล้อมคลังเวท — ส่งหน้าที่ 20 เข้าคลังตามธรรมเนียม ให้คัมภีร์ต้นกำเนิดครบสมบูรณ์", "x": 880.0, "y": 320.0, "width": 250.0, "has_scripture": true },
 ]
 # UI Nodes
 var scroll_chamber: ScrollContainer
@@ -561,9 +539,9 @@ func _get_act_progress(act_num: int) -> Dictionary:
 			if GameProgressManager.is_level_cleared(id):
 				cleared_levels += 1
 	elif act_num == 3:
-		total_levels = 20
+		total_levels = 4
 		is_act_unlocked = _is_stage_unlocked(21)
-		for id in range(21, 41):
+		for id in range(21, 25):
 			if GameProgressManager.is_level_cleared(id):
 				cleared_levels += 1
 	var is_act_completed := (cleared_levels >= total_levels)
@@ -653,7 +631,7 @@ func _update_act_header_tab(act_num: int, animate: bool = true) -> void:
 		3:
 			badge_text = "ACT 3"
 			title_text = "การแก้ปัญหาในการใช้งาน Git"
-			desc_text = "20 ด่าน"
+			desc_text = "4 ด่าน"
 
 	if act_badge:
 		act_badge.text = badge_text
@@ -2010,15 +1988,13 @@ func _draw_path_pass(target: CanvasItem, pass_mode: int) -> void:
 			var idx2: int = act2_indices[(k + 1) % act2_indices.size()]
 			draw_segment.call(idx1, idx2)
 
-	# วาดบันไดโกธิคสีเทาอ่อนฟ้าๆ 3 จุดเชื่อมระหว่างแถว Act 3 (Gothic Ladders)
-	if pass_mode == PATH_PASS_CORE and stages.size() >= 40:
-		_draw_gothic_ladder(1480.0, 840.0, 1000.0, target) # บันไดฝั่งขวา (25 -> 26)
-		_draw_gothic_ladder(280.0, 600.0, 760.0, target)   # บันไดฝั่งซ้าย (30 -> 31)
-		_draw_gothic_ladder(1480.0, 360.0, 520.0, target)  # บันไดฝั่งขวา (35 -> 36)
+	# วาดบันไดโกธิคสีเทาอ่อนฟ้าๆ เชื่อมแถวล่างของ Act 3 ขึ้นสู่ชั้นบน (Gothic Ladder)
+	if pass_mode == PATH_PASS_CORE and stages.size() >= 24:
+		_draw_gothic_ladder(1180.0, 720.0, 1000.0, target) # บันไดฝั่งขวา (22 -> 23)
 
-	# วาดเส้นทาง Act 3: ยอดหอคอยแบบบันไดวนคดเคี้ยวสลับซ้ายขวา (21 -> 40) โดยข้ามช่วงที่เป็นบันไดแนวตั้ง (25->26, 30->31, 35->36)
-	if stages.size() >= 40:
-		for k in range(20, 39):
+	# วาดเส้นทาง Act 3: 21 -> 22 -> (บันได) -> 23 -> 24 (FINAL) โดยข้ามช่วงที่เป็นบันไดแนวตั้ง (22->23)
+	if stages.size() >= 24:
+		for k in range(20, 23):
 			if absf(stages[k]["x"] - stages[k + 1]["x"]) < 2.0:
 				continue
 			draw_segment.call(k, k + 1)

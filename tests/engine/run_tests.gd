@@ -62,6 +62,7 @@ func _run() -> void:
 	await _test("state objectives follow the real repository, not the command text", _t_state_objectives)
 	await _test("state objectives are judged in story order and can require a spell", _t_state_objective_order)
 	await _test("spell effects follow what git really did to the repository", _t_spell_effects)
+	await _test("spell effect real-meaning label shows only on the first cast of each spell", _t_spell_meaning_first_use)
 	await _test("levels 2-15: every step's setup builds its world and the intended play clears it", _t_levels_2_to_5)
 	await _test("levels 2-5: the wrong spell does not clear state goals", _t_levels_wrong_spells)
 	await _test("levels 6-9: guessing, fake runes, inscribing curses and --hard are punished", _t_levels_6_to_9_wrong)
@@ -77,6 +78,10 @@ func _run() -> void:
 	await _test("status labels: room tags and Miura's translation match git status", _t_status_labels)
 	await _test("fragment ledger: levels 4-15 each still award their own scroll fragment", _t_fragment_ledger)
 	await _test("terminal: a merge conflict is a dimension clash, other failures are not", _t_dimension_clash)
+	await _test("hints: multi-level hints capped by Act, legacy single hint, Miura auto-help off in Act 3", _t_hint_levels)
+	await _test("level select: 24 magic-world cards, Act 3 has 4 floors, no untaught commands", _t_level_select_cards)
+	await _test("graph: floors 1-20 hide commit hashes and show HEAD as a bookmark, not a label", _t_graph_story_mode)
+	await _test("graph: clicking a commit on floors 1-20 casts nothing (no hash leaks to the terminal)", _t_graph_story_click)
 
 	FsUtil.delete_recursive(_test_root)
 	if not _failures.is_empty():
@@ -87,6 +92,73 @@ func _run() -> void:
 		return
 	print("\n%d/%d real-Git integration tests passed" % [_passed, _total])
 	quit(0)
+
+
+func _t_hint_levels() -> void:
+	_equal(1, LevelMission.act_for_level(1))
+	_equal(1, LevelMission.act_for_level(15))
+	_equal(2, LevelMission.act_for_level(16))
+	_equal(2, LevelMission.act_for_level(20))
+	_equal(3, LevelMission.act_for_level(21))
+	_equal(3, LevelMission.act_for_level(24))
+	var multi := {"id": "x", "hints": ["ผลในโลก", "ชื่อคาถา", "คำสั่งจริง"]}
+	_equal(["ผลในโลก", "ชื่อคาถา", "คำสั่งจริง"], Array(LevelMission.hint_levels(multi, 3)))
+	_equal(["ผลในโลก", "ชื่อคาถา"], Array(LevelMission.hint_levels(multi, 17)))
+	_equal(["ผลในโลก", "ชื่อคาถา"], Array(LevelMission.hint_levels(multi, 22)))
+	_equal(["เดิม"], Array(LevelMission.hint_levels({"hint": "เดิม"}, 5)))
+	_equal(["ใหม่"], Array(LevelMission.hint_levels({"hints": ["", "ใหม่"], "hint": "เดิม"}, 5)))
+	_check(LevelMission.hint_levels({"id": "none"}, 1).is_empty(), "no hint gives no levels")
+	_check(LevelMission.auto_help_enabled(15) and LevelMission.auto_help_enabled(20), "auto-help on in Acts 1-2")
+	_check(not LevelMission.auto_help_enabled(21), "Miura's auto-help is off in Act 3")
+	var act1 := LevelMission.prepare_hints(multi, 2)
+	_equal("ผลในโลก", str(act1.get("hint", "")))
+	_check(not multi.has("hint"), "the level file's objective must not be modified")
+	_equal("ผลในโลก", str(LevelMission.prepare_hints(multi, 18).get("hint", "")))
+	var act3 := LevelMission.prepare_hints({"id": "y", "hint": "เดิม"}, 23)
+	_check(not act3.has("hint"), "Act 3 objectives carry no auto-help hint")
+	_equal(["เดิม"], Array(act3.get("hints", [])))
+
+	var mission := LevelMission.create(1, 1)
+	if not _check(mission != null, "level 1 step 1 should exist"):
+		return
+	var legacy := str(LevelDataLoader.get_gameplay_step(1, 1)["objectives"][0]["hint"])
+	_equal(legacy, mission.auto_hint())
+	_equal(legacy, str(mission.current_objective().get("hint", "")))
+	mission.objectives[0]["hints"] = ["หนึ่ง", "สอง", "สาม"]
+	var panel := LevelMissionPanel.new()
+	panel.setup(mission)
+	_equal(0, panel.hint_level())
+	panel.reveal_next_hint()
+	_equal(1, panel.hint_level())
+	panel.reveal_next_hint()
+	panel.reveal_next_hint()
+	_equal(3, panel.hint_level())
+	_equal(3, panel.max_hint_level_opened())
+	panel.reveal_next_hint()
+	_check(panel.hint_level() == 0, "pressing after the last level hides the hint")
+	panel.reveal_next_hint()
+	mission.on_command("git --version", true, "git version 2.39.5")
+	panel.refresh()
+	_check(panel.hint_level() == 0, "a new objective starts back at level 0")
+	_equal(3, panel.max_hint_level_opened())
+	panel.free()
+
+
+func _t_level_select_cards() -> void:
+	var stages: Array[Dictionary] = LevelSelectView.TOWER_STAGES
+	_check(stages.size() == 24, "level select should have 24 cards, got %d" % stages.size())
+	var per_act := {1: 0, 2: 0, 3: 0}
+	for i in range(stages.size()):
+		var stg: Dictionary = stages[i]
+		_check(int(stg["id"]) == i + 1, "card %d has id %s" % [i + 1, stg["id"]])
+		per_act[int(stg["act"])] += 1
+		for key in ["title", "cmd", "desc"]:
+			var text := str(stg[key])
+			for banned in ["git ", "--", "Squash", "PR", "Merge", "rebase", "grep"]:
+				_check(not text.contains(banned), "card %d %s should use magic-world words, got '%s'" % [i + 1, key, text])
+	_check(per_act[1] == 15 and per_act[2] == 5 and per_act[3] == 4, "cards per act should be 15/5/4, got %s" % per_act)
+	_check(str(stages[0]["title"]) == "ปลุกวงเวท" and str(stages[0]["cmd"]) == "คาถาวัดพลัง · คาถาประกาศนาม")
+	_check(str(stages[23]["title"]).contains("FINAL"), "the final card (ending follows it) should be the last Act 3 card")
 
 
 func _t_fragment_ledger() -> void:
@@ -239,9 +311,12 @@ func _t_version_and_config() -> void:
 
 func _t_unsafe_commands() -> void:
 	await _reject("pwd", "start with 'git'")
-	await _reject("git help", "not enabled")
+	await _reject("git help", GitCommandPolicy.NOT_TAUGHT_REJECTION % "help")
 	await _reject("git add ../outside.txt", "escapes")
-	await _reject("git --git-dir=/tmp status", "not enabled")
+	await _reject("git --git-dir=/tmp status", GitCommandPolicy.NOT_TAUGHT_REJECTION % "--git-dir=/tmp")
+	await _reject("git checkout main", GitCommandPolicy.CHECKOUT_REJECTION)
+	for command in ["stash", "rebase main", "cherry-pick abc", "revert HEAD", "tag v1"]:
+		await _reject("git " + command, "ไม่อยู่ในตำราของหอคอยนี้")
 	await _reject("git remote add origin https://example.com/repo.git", "https://magic-vault.com/user/my-project.git")
 	await _reject("git remote add origin https://git-diwaa.local/other.git", "registered")
 
@@ -858,6 +933,25 @@ func _t_spell_effects() -> void:
 	session.dispose()
 
 
+func _t_spell_meaning_first_use() -> void:
+	SpellEffectDetector.reset_seen_meanings()
+	var first := SpellEffectDetector.detect(null, null, "git frobnicate", false)
+	_equal(1, first.size())
+	_equal(SpellEffectDetector.MEANINGS[SpellEffectDetector.Kind.FIZZLE], str(first[0]["meaning"]))
+	_check(not SpellEffectOverlay._meaning_line(first[0]).is_empty(), "first cast shows the real meaning")
+	var again := SpellEffectDetector.detect(null, null, "git frobnicate", false)
+	_equal(SpellEffectDetector.TITLES[SpellEffectDetector.Kind.FIZZLE], str(again[0]["title"]))
+	_equal("", str(again[0]["meaning"]))
+	_equal("", SpellEffectOverlay._meaning_line(again[0]))
+	_equal("", SpellEffectOverlay._meaning_line({"kind": SpellEffectDetector.Kind.TO_ALTAR, "meaning": "", "detail": "scroll.txt"}))
+	_equal("เพิ่มเข้า staging area · scroll.txt", SpellEffectOverlay._meaning_line(
+			{"kind": SpellEffectDetector.Kind.TO_ALTAR, "meaning": "เพิ่มเข้า staging area", "detail": "scroll.txt"}))
+	SpellEffectDetector.reset_seen_meanings()
+	_equal(SpellEffectDetector.MEANINGS[SpellEffectDetector.Kind.FIZZLE],
+			str(SpellEffectDetector.detect(null, null, "git frobnicate", false)[0]["meaning"]))
+	SpellEffectDetector.reset_seen_meanings()
+
+
 ## เล่นขั้นหนึ่งของด่านแบบเดียวกับ SandboxGameView: setup เงียบ ๆ → ห้องตั้งต้น → ทุกการกระทำเดินโลกหนึ่งจังหวะ
 ## คืน {"mission", "room"} (room = null เมื่อด่านไม่มีมินิเกม)
 func _play_level(level: int, step: int, commands: Array[String]) -> Dictionary:
@@ -1407,3 +1501,39 @@ func _t_dimension_clash() -> void:
 	_check(SandboxGameView.is_dimension_clash(clash), "merge conflict should be a dimension clash")
 	_check(not SandboxGameView.is_dimension_clash(await session.execute("git switch no-such-dimension")),
 			"an ordinary failure is not a dimension clash")
+
+
+func _t_graph_story_mode() -> void:
+	var canvas := CommitGraphCanvas.new()
+	var head := CommitGraphDisplayNode.new("b720085aaaa", "b720085", [], ["main"] as Array[String], true, "เริ่ม", "Vel")
+	var plain := CommitGraphDisplayNode.new("c0ffee1bbbb", "c0ffee1", [], [] as Array[String], false, "ก่อนหน้า", "Vel")
+	_check(not canvas.story_mode, "unknown floor keeps the full graph")
+	_check(canvas.metadata_text(head).contains("b720085"), canvas.metadata_text(head))
+	_check(canvas.metadata_text(head).contains("HEAD"), canvas.metadata_text(head))
+	for floor_number in [1, 9, 10, 20]:
+		canvas.set_floor(floor_number)
+		_check(canvas.story_mode, "floor %d is story mode" % floor_number)
+		_equal("main", canvas.metadata_text(head))
+		_equal("Vel", canvas.metadata_text(plain))
+	canvas.set_floor(21)
+	_check(not canvas.story_mode, "Act 3 shows hashes again")
+	_equal("b720085   HEAD · main", canvas.metadata_text(head))
+	_equal("c0ffee1   Vel", canvas.metadata_text(plain))
+	canvas.free()
+
+
+func _t_graph_story_click() -> void:
+	var panel: GitGraphPanel = load("res://features/sandbox/git_graph_panel.tscn").instantiate()
+	root.add_child(panel)
+	var emitted: Array[String] = []
+	panel.commit_selected.connect(func(commit_id: String) -> void: emitted.append(commit_id))
+	var commit := CommitGraphDisplayNode.new("b720085aaaa", "b720085", [], ["main"] as Array[String], true, "เริ่ม", "Vel")
+	for floor_number in [1, 9, 10, 20]:
+		panel.set_floor(floor_number)
+		panel._canvas.selected.emit(commit)
+		_check(emitted.is_empty(), "floor %d must not emit commit_selected" % floor_number)
+		_check(not panel._details.text.contains("b720085"), panel._details.text)
+	panel.set_floor(21)
+	panel._canvas.selected.emit(commit)
+	_equal(["b720085aaaa"] as Array[String], emitted)
+	panel.queue_free()

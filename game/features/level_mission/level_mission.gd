@@ -41,11 +41,21 @@ extends RefCounted
 ##   world       ข้อความ "โลกตอบสนอง" สั้น ๆ ที่แสดงเมื่อสำเร็จ (แทนบทสนทนายาว)
 ##   unordered   true = ทำสลับลำดับกับเป้าหมาย unordered ข้างเคียงได้ (แต่ยังต้องรอเป้าหมายก่อนหน้าที่ไม่ใช่ unordered)
 ##   spawn       [{"write": path, "content": ...} | {"run": "git ..."}] ของที่ปรากฏในโลกเมื่อเป้าหมายนี้สำเร็จ (เช่น ประตูเปิดแล้วเศษคัมภีร์ร่วงออกมา)
+##   hints       [ระดับ1, ระดับ2, ระดับ3] คำใบ้หลายระดับ (Scaffolding Fading, แผน §4.7) เปิดทีละระดับด้วยปุ่มคำใบ้
+##               ระดับ 1 = ผลในโลกที่ต้องการ · 2 = คาถาที่เกี่ยว (ชื่อในโลก) · 3 = คำสั่งจริง (Act 1 เท่านั้น)
+##               จำนวนระดับถูกตัดตาม Act (HINT_LEVELS_BY_ACT) · ของเดิม "hint": "<ข้อความเดียว>" ยังใช้ได้ (= ระดับเดียว)
+##               หลัง create(): "hints" = รายการที่ตัดตาม Act แล้ว และ "hint" = คำใบ้ที่มิวราช่วยเอง (ระดับ 1)
+##               ซึ่งถูกลบออกใน Act ที่มิวราไม่ช่วยเอง (Act 3)
 
 signal objective_completed(objective_id: String)
 signal mission_completed
 
 const EMAIL_PATTERN := "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+## จำนวนระดับคำใบ้สูงสุดต่อ Act (แผน §4.4 "ปุ่มคำใบ้", §4.7)
+const HINT_LEVELS_BY_ACT := {1: 3, 2: 2, 3: 2}
+## ชั้นสุดท้ายของแต่ละ Act: Act 1 = 1–15 · Act 2 = 16–20 · Act 3 = 21–24
+const ACT_1_LAST_LEVEL := 15
+const ACT_2_LAST_LEVEL := 20
 
 ## RegEx ที่คอมไพล์แล้ว (pattern -> RegEx หรือ null ถ้า pattern ผิด) ไม่ต้องคอมไพล์ใหม่ทุกคำสั่ง
 static var _regex_cache: Dictionary = {}
@@ -92,7 +102,7 @@ static func create(level_num: int, step_num: int) -> LevelMission:
 	mission.success_text = str(definition.get("success_text", "ภารกิจสำเร็จ!"))
 	mission.time_limit = float(definition.get("time_limit", level_data.get("time_limit", 0.0)))
 	for objective in definition.get("objectives", []):
-		mission.objectives.append(objective)
+		mission.objectives.append(prepare_hints(objective, level_num))
 	for panel in definition.get("panels", []):
 		mission.panels.append(str(panel))
 	for action in definition.get("setup", []):
@@ -100,6 +110,73 @@ static func create(level_num: int, step_num: int) -> LevelMission:
 	mission.room = definition.get("room", {})
 	mission.remote = definition.get("remote", {})
 	return mission
+
+
+## Act ของชั้นนี้: 1 (ชั้น 1–15) · 2 (16–20) · 3 (21 ขึ้นไป)
+static func act_for_level(level_num: int) -> int:
+	if level_num <= ACT_1_LAST_LEVEL:
+		return 1
+	if level_num <= ACT_2_LAST_LEVEL:
+		return 2
+	return 3
+
+
+## จำนวนระดับคำใบ้สูงสุดของชั้นนี้
+static func max_hint_levels(level_num: int) -> int:
+	return int(HINT_LEVELS_BY_ACT.get(act_for_level(level_num), 1))
+
+
+## มิวราช่วยเอง (ร่ายพลาดซ้ำ / เสียหัวใจ → บอกคำใบ้ระดับ 1) เปิดใน Act 1–2 ปิดใน Act 3 (มิวรา "พูดน้อยลง")
+static func auto_help_enabled(level_num: int) -> bool:
+	return act_for_level(level_num) < 3
+
+
+## คำใบ้ของเป้าหมายเรียงตามระดับ ตัดตาม Act ของชั้น: อ่าน "hints" (รายการ) หรือ "hint" (ข้อความเดียวแบบเดิม)
+## ข้อความว่างถูกข้าม · ไม่มีคำใบ้ = รายการว่าง
+static func hint_levels(objective: Dictionary, level_num: int) -> Array[String]:
+	var levels: Array[String] = []
+	var raw: Variant = objective.get("hints", null)
+	if raw is Array:
+		for item in raw:
+			var text := str(item).strip_edges()
+			if not text.is_empty():
+				levels.append(text)
+	elif raw is String and not (raw as String).strip_edges().is_empty():
+		levels.append((raw as String).strip_edges())
+	if levels.is_empty():
+		var single := str(objective.get("hint", "")).strip_edges()
+		if not single.is_empty():
+			levels.append(single)
+	return levels.slice(0, max_hint_levels(level_num))
+
+
+## สำเนาของเป้าหมายที่คำใบ้ถูกจัดตาม Act แล้ว (ไม่แก้ dictionary ต้นฉบับของไฟล์ด่าน)
+## "hints" = ระดับที่เปิดได้ · "hint" = คำใบ้ที่มิวราช่วยเอง (ระดับ 1) หรือไม่มีคีย์นี้เลยเมื่อมิวราไม่ช่วยเอง
+static func prepare_hints(objective: Dictionary, level_num: int) -> Dictionary:
+	var prepared := objective.duplicate()
+	var levels := hint_levels(objective, level_num)
+	prepared["hints"] = levels
+	prepared.erase("hint")
+	if auto_help_enabled(level_num) and not levels.is_empty():
+		prepared["hint"] = levels[0]
+	return prepared
+
+
+func act() -> int:
+	return act_for_level(level_number)
+
+
+## คำใบ้ทุกระดับของเป้าหมายในขั้นนี้ (ตัดตาม Act แล้ว)
+func hints_for(objective_data: Dictionary) -> Array[String]:
+	return hint_levels(objective_data, level_number)
+
+
+## คำใบ้ที่มิวราช่วยเองของเป้าหมายปัจจุบัน ("" = ไม่มี หรือ Act นี้มิวราไม่ช่วยเอง)
+func auto_hint() -> String:
+	if not auto_help_enabled(level_number):
+		return ""
+	var levels := hints_for(current_objective())
+	return levels[0] if not levels.is_empty() else ""
 
 
 ## true เมื่อขั้นนี้ควรแสดงแผงนี้
