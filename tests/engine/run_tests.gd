@@ -77,6 +77,8 @@ func _run() -> void:
 	await _test("room: waves never corrupt clue notes, and cursed text stays readable", _t_room_notes_safe)
 	await _test("status labels: room tags and Miura's translation match git status", _t_status_labels)
 	await _test("fragment ledger: levels 4-15 each still award their own scroll fragment", _t_fragment_ledger)
+	await _test("graph: floors 1-20 hide commit hashes and show HEAD as a bookmark, not a label", _t_graph_story_mode)
+	await _test("graph: clicking a commit on floors 1-20 casts nothing (no hash leaks to the terminal)", _t_graph_story_click)
 
 	FsUtil.delete_recursive(_test_root)
 	if not _failures.is_empty():
@@ -1410,3 +1412,39 @@ func _t_status_labels() -> void:
 	_check(text.contains("บนแท่น (staged): altar.txt"), text)
 	_check(not text.contains("kept.txt"), "inscribed scrolls are not listed")
 	session.dispose()
+
+
+func _t_graph_story_mode() -> void:
+	var canvas := CommitGraphCanvas.new()
+	var head := CommitGraphDisplayNode.new("b720085aaaa", "b720085", [], ["main"] as Array[String], true, "เริ่ม", "Vel")
+	var plain := CommitGraphDisplayNode.new("c0ffee1bbbb", "c0ffee1", [], [] as Array[String], false, "ก่อนหน้า", "Vel")
+	_check(not canvas.story_mode, "unknown floor keeps the full graph")
+	_check(canvas.metadata_text(head).contains("b720085"), canvas.metadata_text(head))
+	_check(canvas.metadata_text(head).contains("HEAD"), canvas.metadata_text(head))
+	for floor_number in [1, 9, 10, 20]:
+		canvas.set_floor(floor_number)
+		_check(canvas.story_mode, "floor %d is story mode" % floor_number)
+		_equal("main", canvas.metadata_text(head))
+		_equal("Vel", canvas.metadata_text(plain))
+	canvas.set_floor(21)
+	_check(not canvas.story_mode, "Act 3 shows hashes again")
+	_equal("b720085   HEAD · main", canvas.metadata_text(head))
+	_equal("c0ffee1   Vel", canvas.metadata_text(plain))
+	canvas.free()
+
+
+func _t_graph_story_click() -> void:
+	var panel: GitGraphPanel = load("res://features/sandbox/git_graph_panel.tscn").instantiate()
+	root.add_child(panel)
+	var emitted: Array[String] = []
+	panel.commit_selected.connect(func(commit_id: String) -> void: emitted.append(commit_id))
+	var commit := CommitGraphDisplayNode.new("b720085aaaa", "b720085", [], ["main"] as Array[String], true, "เริ่ม", "Vel")
+	for floor_number in [1, 9, 10, 20]:
+		panel.set_floor(floor_number)
+		panel._canvas.selected.emit(commit)
+		_check(emitted.is_empty(), "floor %d must not emit commit_selected" % floor_number)
+		_check(not panel._details.text.contains("b720085"), panel._details.text)
+	panel.set_floor(21)
+	panel._canvas.selected.emit(commit)
+	_equal(["b720085aaaa"] as Array[String], emitted)
+	panel.queue_free()
