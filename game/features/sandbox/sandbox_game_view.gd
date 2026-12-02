@@ -478,6 +478,7 @@ func _on_room_retry() -> void:
 func _apply_contextual_panels() -> void:
 	_files_panel.visible = _mission.shows_panel("files")
 	_git_graph_panel.visible = _mission.shows_panel("graph")
+	_git_graph_panel.set_floor(_mission.level_number)
 
 
 func _dock_mission_panel_above_files() -> void:
@@ -676,8 +677,8 @@ func _initialize_sandbox() -> void:
 	_top_bar.set_mode_text("ด่านที่ %d" % _mission.level_number if _mission != null else "SANDBOX")
 	_top_bar.set_finish_button_text(_return_label())
 
-	if _sandbox_service.info != null:
-		_terminal_panel.set_window_title("●  ●  ●    TERMINAL — learner@diwaa:~/%s" % _sandbox_service.info.mission_id)
+	if _mission != null:
+		_terminal_panel.set_window_title("วงร่ายเวท · เวล · ชั้น %02d" % _mission.level_number)
 	await _apply_mission_setup()
 	if _is_leaving or not is_inside_tree():
 		return

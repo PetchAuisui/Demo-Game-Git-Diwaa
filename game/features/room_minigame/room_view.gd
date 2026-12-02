@@ -538,8 +538,8 @@ func announce(effect: Dictionary) -> void:
 	title.add_theme_constant_override("outline_size", 6)
 	box.add_child(title)
 	var meaning := _label(14, Color(1, 1, 1, 0.85), false)
-	var detail := str(effect.get("detail", ""))
-	meaning.text = str(effect.get("meaning", "")) + ("" if detail.is_empty() else " · " + detail.left(40))
+	meaning.text = SpellEffectOverlay._meaning_line(effect)  # ความหมายจริงขึ้นเฉพาะครั้งแรกของคาถา (T1.7)
+	meaning.visible = not meaning.text.is_empty()
 	meaning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(meaning)
 	_fx_layer.add_child(box)
