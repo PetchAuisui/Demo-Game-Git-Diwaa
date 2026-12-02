@@ -5,7 +5,7 @@ extends PanelContainer
 
 signal commit_selected(commit_id: String)
 
-@export var panel_title: String = "แผนผัง GIT GRAPH"
+@export var panel_title: String = "ม้วนประวัติ"
 @export var empty_text: String = "ยังไม่มี Commit\nสร้าง repository และ commit แล้วประวัติจะแสดงที่นี่"
 
 var _title_label: Label
@@ -14,6 +14,7 @@ var _graph_output: RichTextLabel
 var _scroll: ScrollContainer
 var _canvas: CommitGraphCanvas
 var _details: Label
+var _level_number := 0
 
 
 func _ready() -> void:
@@ -28,6 +29,7 @@ func _ready() -> void:
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var font_regular = load("res://assets/fonts/ChakraPetch-Regular.ttf")
 	_canvas = CommitGraphCanvas.new()
+	_canvas.set_floor(_level_number)
 	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if font_regular:
 		_canvas.add_theme_font_override("font", font_regular)
@@ -43,11 +45,30 @@ func _ready() -> void:
 	_details.add_theme_color_override("font_color", Color("a3b2ca"))
 	layout.add_child(_details)
 	_canvas.selected.connect(func(commit: CommitGraphDisplayNode) -> void:
+		if _canvas.story_mode:
+			# Act 1–2: ไม่มีคาถาไหนใช้ hash จึงไม่แสดงเลข ID ในรายละเอียด
+			_details.text = "%s · %s\n%s" % [commit.author, GitTime.format_local(commit.authored_at), commit.subject]
+			_details.tooltip_text = ""
+			# ไม่ส่ง commit_selected: ผู้ฟังจะร่ายคาถาที่ยังไม่ได้สอนและพิมพ์ hash ลงวงร่ายเวท
+			return
 		_details.text = "%s · %s · %s\n%s" % [commit.short_id, commit.author, GitTime.format_local(commit.authored_at), commit.subject]
 		_details.tooltip_text = "%s\nParents: %s" % [commit.id, ", ".join(commit.parent_ids)]
 		commit_selected.emit(commit.id))
 	_title_label.text = panel_title
 	set_empty_state()
+
+
+## ตั้งชื่อแผงตามชั้น: ชั้น 1–9 = "ม้วนประวัติ" / ชั้น 10+ (เริ่มมีมิติ) = "แผนที่มิติ"
+## และส่งชั้นให้กราฟ: ชั้น 1–20 ซ่อนเลข hash + แสดง HEAD เป็นที่คั่นหน้า
+func set_floor(level_number: int) -> void:
+	panel_title = "แผนที่มิติ" if level_number >= 10 else "ม้วนประวัติ"
+	_level_number = level_number
+	if _canvas != null:
+		_canvas.set_floor(level_number)
+	if _title_label == null:
+		return
+	var count_sep := _title_label.text.find(" · ")
+	_title_label.text = panel_title + (_title_label.text.substr(count_sep) if count_sep >= 0 else "")
 
 
 ## เพิ่มปุ่มหรือตัวควบคุมที่มุมขวาของหัวพาเนล (เจ้าของพาเนลเป็นคนเลือกว่าจะใส่อะไร)
@@ -84,7 +105,7 @@ func set_commits(commits: Array[CommitGraphDisplayNode]) -> void:
 	_scroll.visible = true
 	_details.visible = true
 	_canvas.set_layout(CommitGraphLayout.new(commits))
-	_title_label.text = "%s  ·  %d คอมมิต" % [panel_title, commits.size()]
+	_title_label.text = "%s · %d การจารึก" % [panel_title, commits.size()]
 
 
 func set_snapshot(snapshot: GitRepositorySnapshot) -> void:

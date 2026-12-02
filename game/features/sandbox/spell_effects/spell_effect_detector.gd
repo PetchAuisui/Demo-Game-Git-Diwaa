@@ -68,8 +68,19 @@ const MEANINGS := {
 
 const _OBSERVATIONS := ["status", "log", "diff", "show"]
 
+## ชนิดผลที่ผู้เล่นเห็น "ความหมายจริง" ไปแล้ว (ต่อการเปิดเกมหนึ่งครั้ง) — ป้ายความหมายขึ้นแค่ครั้งแรกของแต่ละคาถา
+## เป็นสะพานเชื่อมอุปมา ครั้งต่อไปเหลือแค่ชื่อผลในโลกเวท (แผน §4.2.1)
+static var _seen_meanings := {}
+
 
 static func detect(before: GitRepositorySnapshot, after: GitRepositorySnapshot,
+		command: String, success: bool) -> Array[Dictionary]:
+	var effects := _detect_effects(before, after, command, success)
+	_apply_first_use_meanings(effects)
+	return effects
+
+
+static func _detect_effects(before: GitRepositorySnapshot, after: GitRepositorySnapshot,
 		command: String, success: bool) -> Array[Dictionary]:
 	var effects: Array[Dictionary] = []
 	var tokens := LevelMission.tokenize(command)
@@ -102,6 +113,21 @@ static func detect(before: GitRepositorySnapshot, after: GitRepositorySnapshot,
 	if effects.is_empty() and spell in _OBSERVATIONS:
 		effects.append(_make(Kind.REVEALED, spell, "files" if spell == "status" else "graph"))
 	return effects
+
+
+## ครั้งแรกที่ผลชนิดหนึ่งเกิดขึ้นคงป้ายความหมายไว้ ครั้งต่อ ๆ ไปล้าง "meaning" เป็นค่าว่าง (ฟิลด์ยังอยู่เสมอ)
+static func _apply_first_use_meanings(effects: Array[Dictionary]) -> void:
+	for effect in effects:
+		var kind: int = effect["kind"]
+		if _seen_meanings.has(kind):
+			effect["meaning"] = ""
+		else:
+			_seen_meanings[kind] = true
+
+
+## ล้างความจำว่าเห็นความหมายคาถาใดไปแล้ว (ใช้ในเทสต์ หรือเมื่อต้องการให้ป้ายความหมายขึ้นใหม่)
+static func reset_seen_meanings() -> void:
+	_seen_meanings.clear()
 
 
 static func _detect_repository_changes(before: GitRepositorySnapshot, after: GitRepositorySnapshot,

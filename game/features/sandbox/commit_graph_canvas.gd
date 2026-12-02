@@ -8,10 +8,19 @@ const ROW_HEIGHT := 72.0
 const LANE_COLORS: Array[Color] = [
 	Color("65dfb2"), Color("8ca9ff"), Color("df9ffa"), Color("ffb66c"), Color("68d3ee"),
 ]
+## ชั้นสุดท้ายของ Act 2 — ถึงชั้นนี้ยังไม่มีคาถาไหนใช้เลข hash จึงซ่อนไว้
+const LAST_HASHLESS_FLOOR := 20
+const BOOKMARK_SIZE := Vector2(10, 14)
+const BOOKMARK_GAP := 6.0
 
 var _layout := CommitGraphLayout.new()
 var _selected := -1
 var _hovered := -1
+## Act 1–2: ไม่แสดงเลข hash และแสดง HEAD เป็นไอคอนที่คั่นหน้าแทนป้ายข้อความ "HEAD"
+var story_mode := false:
+	set(value):
+		story_mode = value
+		queue_redraw()
 
 var _text_x: float:
 	get:
@@ -24,6 +33,11 @@ func _init() -> void:
 		_hovered = -1
 		tooltip_text = ""
 		queue_redraw())
+
+
+## ชั้น 1–20 (Act 1–2) = story mode · ชั้นอื่น (หรือ 0 = ไม่ทราบชั้น) แสดง hash และป้าย HEAD ตามเดิม
+func set_floor(level_number: int) -> void:
+	story_mode = level_number >= 1 and level_number <= LAST_HASHLESS_FLOOR
 
 
 func set_layout(layout: CommitGraphLayout) -> void:
@@ -83,11 +97,31 @@ func _draw() -> void:
 		var y := index * ROW_HEIGHT
 		draw_string(font, Vector2(_text_x, y + 26), row.commit.subject, HORIZONTAL_ALIGNMENT_LEFT,
 				size.x - _text_x - 12, 18, Color("e7edf7"))
-		var refs := "HEAD · " if row.commit.is_current_branch_head else ""
-		refs += " · ".join(row.commit.branches)
-		var metadata := row.commit.short_id + (("   " + refs) if refs.length() > 0 else ("   " + row.commit.author))
-		draw_string(font, Vector2(_text_x, y + 50), metadata, HORIZONTAL_ALIGNMENT_LEFT,
-				size.x - _text_x - 12, 14, color if refs.length() > 0 else Color("94a3bb"))
+		var metadata_x := _text_x
+		if story_mode and row.commit.is_current_branch_head:
+			_draw_bookmark(Vector2(metadata_x, y + 38), color)
+			metadata_x += BOOKMARK_SIZE.x + BOOKMARK_GAP
+		var has_refs := row.commit.is_current_branch_head or not row.commit.branches.is_empty()
+		draw_string(font, Vector2(metadata_x, y + 50), metadata_text(row.commit), HORIZONTAL_ALIGNMENT_LEFT,
+				size.x - metadata_x - 12, 14, color if has_refs else Color("94a3bb"))
+
+
+## บรรทัดรองใต้ชื่อการจารึก: hash + ตัวชี้ (หรือผู้จารึก) · story mode ตัด hash และป้าย "HEAD" ออก
+func metadata_text(commit: CommitGraphDisplayNode) -> String:
+	var refs := "HEAD · " if commit.is_current_branch_head and not story_mode else ""
+	refs += " · ".join(commit.branches)
+	var tail := refs if refs.length() > 0 else commit.author
+	return tail if story_mode else commit.short_id + "   " + tail
+
+
+## ที่คั่นหน้า: ริบบิ้นสี่เหลี่ยมปลายบากเป็นรูปตัว V (top_left = มุมซ้ายบน)
+func _draw_bookmark(top_left: Vector2, color: Color) -> void:
+	var w := BOOKMARK_SIZE.x
+	var h := BOOKMARK_SIZE.y
+	draw_colored_polygon(PackedVector2Array([
+		top_left, top_left + Vector2(w, 0), top_left + Vector2(w, h),
+		top_left + Vector2(w / 2, h - 4), top_left + Vector2(0, h),
+	]), color)
 
 
 func _row_at(y: float) -> int:
@@ -108,7 +142,9 @@ func _gui_input(input: InputEvent) -> void:
 		var new_hovered := _row_at(input.position.y)
 		if new_hovered != _hovered:
 			_hovered = new_hovered
-			if _hovered != -1:
+			if _hovered != -1 and story_mode:
+				tooltip_text = _layout.rows[_hovered].commit.subject
+			elif _hovered != -1:
 				tooltip_text = "%s\nดับเบิลคลิก หรือ Ctrl/Cmd+C เพื่อคัดลอก ID" % _layout.rows[_hovered].commit.id
 			else:
 				tooltip_text = ""
@@ -134,7 +170,8 @@ func _gui_input(input: InputEvent) -> void:
 
 
 func _copy_selected_id() -> void:
-	if _selected < 0 or _selected >= _layout.rows.size():
+	# Act 1–2 ซ่อน hash — ไม่มีคาถาไหนใช้ จึงไม่ให้คัดลอก ID ด้วย
+	if story_mode or _selected < 0 or _selected >= _layout.rows.size():
 		return
 	DisplayServer.clipboard_set(_layout.rows[_selected].commit.id)
 	tooltip_text = "✓ คัดลอก Commit ID แล้ว"
