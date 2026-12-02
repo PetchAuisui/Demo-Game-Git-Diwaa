@@ -76,12 +76,13 @@ func _run() -> void:
 	await _test("room v2: tome needed, cursed altar, essential scrolls and exclusion checks", _t_room_rules_v2)
 	await _test("room: waves never corrupt clue notes, and cursed text stays readable", _t_room_notes_safe)
 	await _test("status labels: room tags and Miura's translation match git status", _t_status_labels)
-	await _test("fragment ledger: levels 4-15 each still award their own scroll fragment", _t_fragment_ledger)
+	await _test("fragment ledger: 20 fragments, every existing level awards its own scroll fragment", _t_fragment_ledger)
 	await _test("terminal: a merge conflict is a dimension clash, other failures are not", _t_dimension_clash)
 	await _test("hints: multi-level hints capped by Act, legacy single hint, Miura auto-help off in Act 3", _t_hint_levels)
 	await _test("level select: 24 magic-world cards, Act 3 has 4 floors, no untaught commands", _t_level_select_cards)
 	await _test("graph: floors 1-20 hide commit hashes and show HEAD as a bookmark, not a label", _t_graph_story_mode)
 	await _test("graph: clicking a commit on floors 1-20 casts nothing (no hash leaks to the terminal)", _t_graph_story_click)
+	await _test("fragment ceremony: the TOTAL-slot row fits on screen and stays centred", _t_fragment_ceremony_slots)
 
 	FsUtil.delete_recursive(_test_root)
 	if not _failures.is_empty():
@@ -162,8 +163,27 @@ func _t_level_select_cards() -> void:
 
 
 func _t_fragment_ledger() -> void:
+	# ตัวสมุดเอง: ครบ 1..TOTAL, ด่านเรียงขึ้น, ข้อความไม่ว่าง (12 Act 1 + 4 Act 2 + 4 Act 3)
+	_equal(20, FragmentLedger.TOTAL)
+	_equal(FragmentLedger.TOTAL, FragmentLedger.FRAGMENTS.size())
+	var last_level := 0
+	for number in range(1, FragmentLedger.TOTAL + 1):
+		_check(FragmentLedger.FRAGMENTS.has(number), "ledger is missing fragment %d" % number)
+		var level := int((FragmentLedger.FRAGMENTS.get(number, {}) as Dictionary).get("level", 0))
+		_check(level > last_level, "fragment %d's level %d must come after %d" % [number, level, last_level])
+		last_level = level
+		_check(not FragmentLedger.text_of(number).is_empty(), "fragment %d has no text" % number)
+		_equal(number, FragmentLedger.for_level(level))
+		_equal(number - 1, FragmentLedger.collected_before(level))
+	_equal(FragmentLedger.TOTAL, FragmentLedger.collected_before(last_level + 1))
+	# ไฟล์ด่านที่มีอยู่จริง: ให้เศษตรงสมุด (ชั้นที่ยังไม่สร้าง ข้ามไปก่อน)
 	var seen := {}
-	for level in range(1, 16):
+	var expected_seen := {}
+	for level in range(1, last_level + 1):
+		if not LevelDataLoader.has_level(level):
+			continue
+		if FragmentLedger.for_level(level) > 0:
+			expected_seen[FragmentLedger.for_level(level)] = true
 		var data := LevelDataLoader.load_data(level)
 		var expected := FragmentLedger.for_level(level)
 		var announced := {}
@@ -183,7 +203,8 @@ func _t_fragment_ledger() -> void:
 				"level %d no longer contains fragment %d's words" % [level, expected])
 		seen[expected] = true
 		_equal(expected - 1, FragmentLedger.collected_before(level))
-	_equal(FragmentLedger.TOTAL, seen.size())
+	_check(seen.size() >= 12, "Act 1 (levels 4-15) should award fragments 1-12, saw %d" % seen.size())
+	_equal(expected_seen.size(), seen.size())
 
 
 func _test(test_name: String, body: Callable) -> void:
@@ -1537,3 +1558,24 @@ func _t_graph_story_click() -> void:
 	panel._canvas.selected.emit(commit)
 	_equal(["b720085aaaa"] as Array[String], emitted)
 	panel.queue_free()
+
+
+func _t_fragment_ceremony_slots() -> void:
+	var host := Control.new()
+	host.size = Vector2(1280, 720)
+	root.add_child(host)
+	var ceremony := FragmentCeremony.play(host, 1, FragmentLedger.TOTAL)
+	# รอให้ _run ผ่าน await แรกไปก่อน จะได้ไม่ค้าง coroutine ตอน free
+	await create_timer(0.5).timeout
+	_equal(FragmentLedger.TOTAL, ceremony._slots.size())
+	var row := ceremony._slots[0].get_parent() as Control
+	var rect := row.get_global_rect()
+	var host_rect := host.get_global_rect()
+	_check(rect.size.x >= row.get_combined_minimum_size().x - 0.5, "row narrower than its slots: %s" % rect)
+	_check(rect.position.x >= host_rect.position.x and rect.end.x <= host_rect.end.x, "slot row overflows: %s in %s" % [rect, host_rect])
+	_check(absf(rect.get_center().x - host_rect.get_center().x) <= 1.0, "slot row off-centre: %s" % rect)
+	var first := ceremony._slots[0].get_global_rect()
+	var last := ceremony._slots[ceremony._slots.size() - 1].get_global_rect()
+	_check(first.position.x >= host_rect.position.x and last.end.x <= host_rect.end.x, "slots leave the screen: %s .. %s" % [first, last])
+	_check(absf((first.position.x + last.end.x) * 0.5 - host_rect.get_center().x) <= 1.0, "slots off-centre: %s .. %s" % [first, last])
+	host.free()
