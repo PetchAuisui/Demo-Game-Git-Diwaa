@@ -62,6 +62,7 @@ func _run() -> void:
 	await _test("state objectives follow the real repository, not the command text", _t_state_objectives)
 	await _test("state objectives are judged in story order and can require a spell", _t_state_objective_order)
 	await _test("spell effects follow what git really did to the repository", _t_spell_effects)
+	await _test("spell effect real-meaning label shows only on the first cast of each spell", _t_spell_meaning_first_use)
 	await _test("levels 2-15: every step's setup builds its world and the intended play clears it", _t_levels_2_to_5)
 	await _test("levels 2-5: the wrong spell does not clear state goals", _t_levels_wrong_spells)
 	await _test("levels 6-9: guessing, fake runes, inscribing curses and --hard are punished", _t_levels_6_to_9_wrong)
@@ -858,6 +859,25 @@ func _t_spell_effects() -> void:
 	await session.execute("git commit -am \"ice\"")
 	_check((await cast.call("git merge experiment")).has(SpellEffectDetector.Kind.DIMENSION_CLASH), "conflict clashes")
 	session.dispose()
+
+
+func _t_spell_meaning_first_use() -> void:
+	SpellEffectDetector.reset_seen_meanings()
+	var first := SpellEffectDetector.detect(null, null, "git frobnicate", false)
+	_equal(1, first.size())
+	_equal(SpellEffectDetector.MEANINGS[SpellEffectDetector.Kind.FIZZLE], str(first[0]["meaning"]))
+	_check(not SpellEffectOverlay._meaning_line(first[0]).is_empty(), "first cast shows the real meaning")
+	var again := SpellEffectDetector.detect(null, null, "git frobnicate", false)
+	_equal(SpellEffectDetector.TITLES[SpellEffectDetector.Kind.FIZZLE], str(again[0]["title"]))
+	_equal("", str(again[0]["meaning"]))
+	_equal("", SpellEffectOverlay._meaning_line(again[0]))
+	_equal("", SpellEffectOverlay._meaning_line({"kind": SpellEffectDetector.Kind.TO_ALTAR, "meaning": "", "detail": "scroll.txt"}))
+	_equal("เพิ่มเข้า staging area · scroll.txt", SpellEffectOverlay._meaning_line(
+			{"kind": SpellEffectDetector.Kind.TO_ALTAR, "meaning": "เพิ่มเข้า staging area", "detail": "scroll.txt"}))
+	SpellEffectDetector.reset_seen_meanings()
+	_equal(SpellEffectDetector.MEANINGS[SpellEffectDetector.Kind.FIZZLE],
+			str(SpellEffectDetector.detect(null, null, "git frobnicate", false)[0]["meaning"]))
+	SpellEffectDetector.reset_seen_meanings()
 
 
 ## เล่นขั้นหนึ่งของด่านแบบเดียวกับ SandboxGameView: setup เงียบ ๆ → ห้องตั้งต้น → ทุกการกระทำเดินโลกหนึ่งจังหวะ
