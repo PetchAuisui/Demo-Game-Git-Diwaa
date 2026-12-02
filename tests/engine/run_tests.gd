@@ -62,6 +62,7 @@ func _run() -> void:
 	await _test("state objectives follow the real repository, not the command text", _t_state_objectives)
 	await _test("state objectives are judged in story order and can require a spell", _t_state_objective_order)
 	await _test("spell effects follow what git really did to the repository", _t_spell_effects)
+	await _test("spell effect real-meaning label shows only on the first cast of each spell", _t_spell_meaning_first_use)
 	await _test("levels 2-15: every step's setup builds its world and the intended play clears it", _t_levels_2_to_5)
 	await _test("levels 2-5: the wrong spell does not clear state goals", _t_levels_wrong_spells)
 	await _test("levels 6-9: guessing, fake runes, inscribing curses and --hard are punished", _t_levels_6_to_9_wrong)
@@ -76,6 +77,9 @@ func _run() -> void:
 	await _test("room: waves never corrupt clue notes, and cursed text stays readable", _t_room_notes_safe)
 	await _test("status labels: room tags and Miura's translation match git status", _t_status_labels)
 	await _test("fragment ledger: 20 fragments, every existing level awards its own scroll fragment", _t_fragment_ledger)
+	await _test("graph: floors 1-20 hide commit hashes and show HEAD as a bookmark, not a label", _t_graph_story_mode)
+	await _test("graph: clicking a commit on floors 1-20 casts nothing (no hash leaks to the terminal)", _t_graph_story_click)
+	await _test("fragment ceremony: the TOTAL-slot row fits on screen and stays centred", _t_fragment_ceremony_slots)
 
 	FsUtil.delete_recursive(_test_root)
 	if not _failures.is_empty():
@@ -258,9 +262,12 @@ func _t_version_and_config() -> void:
 
 func _t_unsafe_commands() -> void:
 	await _reject("pwd", "start with 'git'")
-	await _reject("git help", "not enabled")
+	await _reject("git help", GitCommandPolicy.NOT_TAUGHT_REJECTION % "help")
 	await _reject("git add ../outside.txt", "escapes")
-	await _reject("git --git-dir=/tmp status", "not enabled")
+	await _reject("git --git-dir=/tmp status", GitCommandPolicy.NOT_TAUGHT_REJECTION % "--git-dir=/tmp")
+	await _reject("git checkout main", GitCommandPolicy.CHECKOUT_REJECTION)
+	for command in ["stash", "rebase main", "cherry-pick abc", "revert HEAD", "tag v1"]:
+		await _reject("git " + command, "ไม่อยู่ในตำราของหอคอยนี้")
 	await _reject("git remote add origin https://example.com/repo.git", "https://magic-vault.com/user/my-project.git")
 	await _reject("git remote add origin https://git-diwaa.local/other.git", "registered")
 
@@ -877,6 +884,25 @@ func _t_spell_effects() -> void:
 	session.dispose()
 
 
+func _t_spell_meaning_first_use() -> void:
+	SpellEffectDetector.reset_seen_meanings()
+	var first := SpellEffectDetector.detect(null, null, "git frobnicate", false)
+	_equal(1, first.size())
+	_equal(SpellEffectDetector.MEANINGS[SpellEffectDetector.Kind.FIZZLE], str(first[0]["meaning"]))
+	_check(not SpellEffectOverlay._meaning_line(first[0]).is_empty(), "first cast shows the real meaning")
+	var again := SpellEffectDetector.detect(null, null, "git frobnicate", false)
+	_equal(SpellEffectDetector.TITLES[SpellEffectDetector.Kind.FIZZLE], str(again[0]["title"]))
+	_equal("", str(again[0]["meaning"]))
+	_equal("", SpellEffectOverlay._meaning_line(again[0]))
+	_equal("", SpellEffectOverlay._meaning_line({"kind": SpellEffectDetector.Kind.TO_ALTAR, "meaning": "", "detail": "scroll.txt"}))
+	_equal("เพิ่มเข้า staging area · scroll.txt", SpellEffectOverlay._meaning_line(
+			{"kind": SpellEffectDetector.Kind.TO_ALTAR, "meaning": "เพิ่มเข้า staging area", "detail": "scroll.txt"}))
+	SpellEffectDetector.reset_seen_meanings()
+	_equal(SpellEffectDetector.MEANINGS[SpellEffectDetector.Kind.FIZZLE],
+			str(SpellEffectDetector.detect(null, null, "git frobnicate", false)[0]["meaning"]))
+	SpellEffectDetector.reset_seen_meanings()
+
+
 ## เล่นขั้นหนึ่งของด่านแบบเดียวกับ SandboxGameView: setup เงียบ ๆ → ห้องตั้งต้น → ทุกการกระทำเดินโลกหนึ่งจังหวะ
 ## คืน {"mission", "room"} (room = null เมื่อด่านไม่มีมินิเกม)
 func _play_level(level: int, step: int, commands: Array[String]) -> Dictionary:
@@ -1407,3 +1433,60 @@ func _t_status_labels() -> void:
 	_check(text.contains("บนแท่น (staged): altar.txt"), text)
 	_check(not text.contains("kept.txt"), "inscribed scrolls are not listed")
 	session.dispose()
+
+
+func _t_graph_story_mode() -> void:
+	var canvas := CommitGraphCanvas.new()
+	var head := CommitGraphDisplayNode.new("b720085aaaa", "b720085", [], ["main"] as Array[String], true, "เริ่ม", "Vel")
+	var plain := CommitGraphDisplayNode.new("c0ffee1bbbb", "c0ffee1", [], [] as Array[String], false, "ก่อนหน้า", "Vel")
+	_check(not canvas.story_mode, "unknown floor keeps the full graph")
+	_check(canvas.metadata_text(head).contains("b720085"), canvas.metadata_text(head))
+	_check(canvas.metadata_text(head).contains("HEAD"), canvas.metadata_text(head))
+	for floor_number in [1, 9, 10, 20]:
+		canvas.set_floor(floor_number)
+		_check(canvas.story_mode, "floor %d is story mode" % floor_number)
+		_equal("main", canvas.metadata_text(head))
+		_equal("Vel", canvas.metadata_text(plain))
+	canvas.set_floor(21)
+	_check(not canvas.story_mode, "Act 3 shows hashes again")
+	_equal("b720085   HEAD · main", canvas.metadata_text(head))
+	_equal("c0ffee1   Vel", canvas.metadata_text(plain))
+	canvas.free()
+
+
+func _t_graph_story_click() -> void:
+	var panel: GitGraphPanel = load("res://features/sandbox/git_graph_panel.tscn").instantiate()
+	root.add_child(panel)
+	var emitted: Array[String] = []
+	panel.commit_selected.connect(func(commit_id: String) -> void: emitted.append(commit_id))
+	var commit := CommitGraphDisplayNode.new("b720085aaaa", "b720085", [], ["main"] as Array[String], true, "เริ่ม", "Vel")
+	for floor_number in [1, 9, 10, 20]:
+		panel.set_floor(floor_number)
+		panel._canvas.selected.emit(commit)
+		_check(emitted.is_empty(), "floor %d must not emit commit_selected" % floor_number)
+		_check(not panel._details.text.contains("b720085"), panel._details.text)
+	panel.set_floor(21)
+	panel._canvas.selected.emit(commit)
+	_equal(["b720085aaaa"] as Array[String], emitted)
+	panel.queue_free()
+
+
+func _t_fragment_ceremony_slots() -> void:
+	var host := Control.new()
+	host.size = Vector2(1280, 720)
+	root.add_child(host)
+	var ceremony := FragmentCeremony.play(host, 1, FragmentLedger.TOTAL)
+	# รอให้ _run ผ่าน await แรกไปก่อน จะได้ไม่ค้าง coroutine ตอน free
+	await create_timer(0.5).timeout
+	_equal(FragmentLedger.TOTAL, ceremony._slots.size())
+	var row := ceremony._slots[0].get_parent() as Control
+	var rect := row.get_global_rect()
+	var host_rect := host.get_global_rect()
+	_check(rect.size.x >= row.get_combined_minimum_size().x - 0.5, "row narrower than its slots: %s" % rect)
+	_check(rect.position.x >= host_rect.position.x and rect.end.x <= host_rect.end.x, "slot row overflows: %s in %s" % [rect, host_rect])
+	_check(absf(rect.get_center().x - host_rect.get_center().x) <= 1.0, "slot row off-centre: %s" % rect)
+	var first := ceremony._slots[0].get_global_rect()
+	var last := ceremony._slots[ceremony._slots.size() - 1].get_global_rect()
+	_check(first.position.x >= host_rect.position.x and last.end.x <= host_rect.end.x, "slots leave the screen: %s .. %s" % [first, last])
+	_check(absf((first.position.x + last.end.x) * 0.5 - host_rect.get_center().x) <= 1.0, "slots off-centre: %s .. %s" % [first, last])
+	host.free()

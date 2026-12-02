@@ -1,7 +1,7 @@
 class_name SpellEffectOverlay
 extends Control
 ## เล่นเอฟเฟกต์คาถากลางฉาก (พื้นที่ว่างระหว่างแผง Files / Git Graph / Terminal)
-## วงเวทหมุน + ประกายไฟ + ชื่อผลลัพธ์ในโลกเวท + ความหมายจริงของ Git บรรทัดเล็ก
+## วงเวทหมุน + ประกายไฟ + ชื่อผลลัพธ์ในโลกเวท + ความหมายจริงของ Git บรรทัดเล็ก (เฉพาะครั้งแรกของแต่ละคาถา)
 ## ไม่รับเมาส์ (MOUSE_FILTER_IGNORE) จึงไม่บังการคลิกแผงอื่น
 
 ## จุดกึ่งกลางของ "เวที" เทียบกับขนาดหน้าจอ (ช่องว่างระหว่างแผงซ้าย-ขวา เหนือ Terminal)
@@ -84,12 +84,13 @@ func _spawn(effect: Dictionary) -> void:
 	add_child(circle)
 
 	var title := _make_label(str(effect["title"]), int(radius * 0.36) if not subtle else int(radius * 0.5), color)
-	var meaning := _make_label(_meaning_line(effect), int(radius * 0.18) if not subtle else int(radius * 0.26), Color(1, 1, 1, 0.85))
 	var box := VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(title)
-	box.add_child(meaning)
+	var meaning_text := _meaning_line(effect)
+	if not meaning_text.is_empty():
+		box.add_child(_make_label(meaning_text, int(radius * 0.18) if not subtle else int(radius * 0.26), Color(1, 1, 1, 0.85)))
 	box.modulate.a = 0.0
 	add_child(box)
 	box.reset_size()
@@ -111,9 +112,13 @@ func _spawn(effect: Dictionary) -> void:
 		box.queue_free())
 
 
-func _meaning_line(effect: Dictionary) -> String:
+## ป้ายรอง: ความหมายจริงของ Git ขึ้นเฉพาะครั้งแรกของคาถานั้น (detector ล้าง "meaning" ในครั้งต่อไป)
+## ครั้งต่อไปจึงเหลือแค่ชื่อผลในโลก — ไม่แสดงบรรทัดรองเลย
+static func _meaning_line(effect: Dictionary) -> String:
+	var meaning := str(effect.get("meaning", ""))
+	if meaning.is_empty():
+		return ""
 	var detail := str(effect.get("detail", ""))
-	var meaning := str(effect["meaning"])
 	return meaning if detail.is_empty() else "%s · %s" % [meaning, detail.left(40)]
 
 

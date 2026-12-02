@@ -82,7 +82,7 @@ func _celebrate() -> void:
 		PixelFx.spawn(self, "gate_open", Vector2(view.x * 0.15, view.y * 0.3), unit * 0.8)
 		PixelFx.spawn(self, "gate_open", Vector2(view.x * 0.85, view.y * 0.32), unit * 0.8, 0.15, true)
 
-## ด่านที่ให้เศษคัมภีร์ (4–15): บรรทัดทองใต้ชื่อด่าน บอกว่าได้เศษชิ้นไหน (n/12) และถ้อยคำของปรมาจารย์
+## ด่านที่ให้เศษคัมภีร์ (4–15): บรรทัดทองใต้ชื่อด่าน บอกว่าได้เศษชิ้นไหน (n/FragmentLedger.TOTAL) และถ้อยคำของปรมาจารย์
 func _add_fragment_line() -> void:
 	var number := FragmentLedger.for_level(level_number)
 	if number <= 0 or level_title_label == null or level_title_label.get_parent() == null:

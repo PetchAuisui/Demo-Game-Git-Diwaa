@@ -291,7 +291,7 @@ func celebrate_objective(streak: int, finished: bool, flawless: bool) -> void:
 		PixelFx.spawn(_fx_layer, "confetti", Vector2(size.x * 0.8, size.y), unit, 0.0, true)
 
 
-## ตัวนับเศษคัมภีร์ต้นกำเนิด (n/12) — แสดงเมื่อเรื่องดำเนินถึงการตามหาเศษแล้ว · gained = เพิ่งได้ชิ้นใหม่ (เด้ง)
+## ตัวนับเศษคัมภีร์ต้นกำเนิด (n/FragmentLedger.TOTAL) — แสดงเมื่อเรื่องดำเนินถึงการตามหาเศษแล้ว · gained = เพิ่งได้ชิ้นใหม่ (เด้ง)
 func set_fragments(count: int, show: bool, gained: bool = false) -> void:
 	_fragment_label.visible = show or count > 0
 	_fragment_label.text = "✦ เศษคัมภีร์ %d/%d" % [count, FragmentLedger.TOTAL]
@@ -538,8 +538,8 @@ func announce(effect: Dictionary) -> void:
 	title.add_theme_constant_override("outline_size", 6)
 	box.add_child(title)
 	var meaning := _label(14, Color(1, 1, 1, 0.85), false)
-	var detail := str(effect.get("detail", ""))
-	meaning.text = str(effect.get("meaning", "")) + ("" if detail.is_empty() else " · " + detail.left(40))
+	meaning.text = SpellEffectOverlay._meaning_line(effect)  # ความหมายจริงขึ้นเฉพาะครั้งแรกของคาถา (T1.7)
+	meaning.visible = not meaning.text.is_empty()
 	meaning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(meaning)
 	_fx_layer.add_child(box)
