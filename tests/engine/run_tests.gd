@@ -80,6 +80,7 @@ func _run() -> void:
 	await _test("terminal: a merge conflict is a dimension clash, other failures are not", _t_dimension_clash)
 	await _test("hints: multi-level hints capped by Act, legacy single hint, Miura auto-help off in Act 3", _t_hint_levels)
 	await _test("level select: 24 magic-world cards, Act 3 has 4 floors, no untaught commands", _t_level_select_cards)
+	await _test("act 1 closure: floor 15 closes Act 1, floors 16-24 say coming soon, no coin reward", _t_act1_closure)
 	await _test("graph: floors 1-20 hide commit hashes and show HEAD as a bookmark, not a label", _t_graph_story_mode)
 	await _test("graph: clicking a commit on floors 1-20 casts nothing (no hash leaks to the terminal)", _t_graph_story_click)
 	await _test("fragment ceremony: the TOTAL-slot row fits on screen and stays centred", _t_fragment_ceremony_slots)
@@ -1579,3 +1580,51 @@ func _t_fragment_ceremony_slots() -> void:
 	_check(first.position.x >= host_rect.position.x and last.end.x <= host_rect.end.x, "slots leave the screen: %s .. %s" % [first, last])
 	_check(absf((first.position.x + last.end.x) * 0.5 - host_rect.get_center().x) <= 1.0, "slots off-centre: %s .. %s" % [first, last])
 	host.free()
+
+
+func _t_act1_closure() -> void:
+	const ClearModal := preload("res://features/dialogue/level_clear_modal.gd")
+	var closure := ClearModal.act_closure_text(15)
+	_check(not closure.is_empty() and closure.contains("ภาค 1"), "floor 15 should close Act 1, got '%s'" % closure)
+	_check(closure.contains("12/20") and closure.contains("เร็ว ๆ นี้"), "closure should count 12/20 fragments and tease Act 2: '%s'" % closure)
+	_check(not closure.contains("git ") and not closure.contains("--"), closure)
+	for level in [1, 14, 16, 24]:
+		_equal("", ClearModal.act_closure_text(level))
+	# การ์ด 16–24: ล็อกเพราะยังสร้างไม่เสร็จ ไม่ใช่เพราะยังไม่ผ่านด่านก่อนหน้า
+	_equal(15, LevelSelectView.MAX_OPEN_STAGE_ID)
+	for stg in LevelSelectView.TOWER_STAGES:
+		var id := int(stg["id"])
+		var message := LevelSelectView._locked_message(stg)
+		if id <= LevelSelectView.MAX_OPEN_STAGE_ID:
+			_check(not LevelSelectView.IN_DEVELOPMENT_STAGE_IDS.has(id), "Act 1 card %d must not be marked in development" % id)
+			continue
+		_check(LevelSelectView.IN_DEVELOPMENT_STAGE_IDS.has(id), "card %d should be in development" % id)
+		_check(message.contains("เร็ว ๆ นี้"), "card %d lock text should say coming soon, got '%s'" % [id, message])
+		_check(not message.contains("ต้องผ่านด่านก่อนหน้า"), "card %d lock text must not ask to clear the previous floor" % id)
+		_check(not LevelSelectView._is_stage_unlocked(id), "card %d must stay locked" % id)
+	# หน้าสรุปชั้น 15: มีแผงปิดภาค ปุ่มถัดไปพากลับหน้าเลือกด่าน และไม่มีแถวเหรียญ / ชั้น 14 ไม่มีแผง
+	var previous := GameProgressManager.get_selected_level_number()
+	for level in [15, 14]:
+		GameProgressManager.set_selected_level_number(level)
+		var modal: Control = load("res://features/dialogue/level_clear_modal.tscn").instantiate()
+		root.add_child(modal)
+		# รอให้ _celebrate ผ่าน await ไปก่อน จะได้ไม่ค้าง coroutine ตอน free
+		await create_timer(0.5).timeout
+		var column := modal.get_node("WindowPanel/VBoxMain/Margin/VBox")
+		var next_label := modal.get_node("WindowPanel/VBoxMain/Margin/VBox/HBoxButtons/BtnNextLevel/VBoxContent/Label") as Label
+		var panel := column.get_node_or_null("ActClosurePanel") as Control
+		for label in modal.find_children("*", "Label", true, false):
+			_check(not (label as Label).text.contains("เหรียญ"), "no coin system yet (P8), got '%s'" % (label as Label).text)
+		if level == 15:
+			if _check(panel != null, "floor 15 should show the Act 1 closure panel"):
+				_equal(column.get_node("HBoxButtons").get_index() - 1, panel.get_index())
+				var title := panel.find_child("Title", true, false) as Label
+				_equal("จบภาค 1 — หอคอยเวทมนตร์", title.text if title else "")
+			_equal("กลับหน้าเลือกด่าน", next_label.text)
+			var window := modal.get_node("WindowPanel") as Control
+			_check(window.size.y <= 1080.0, "floor 15 summary should fit a 1080p screen, got %s" % window.size)
+		else:
+			_check(panel == null, "floor 14 must not show the Act 1 closure panel")
+			_equal("ด่านต่อไป", next_label.text)
+		modal.free()
+	GameProgressManager.set_selected_level_number(previous)
