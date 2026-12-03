@@ -1597,12 +1597,19 @@ func _t_act1_closure() -> void:
 		var message := LevelSelectView._locked_message(stg)
 		if id <= LevelSelectView.MAX_OPEN_STAGE_ID:
 			_check(not LevelSelectView.IN_DEVELOPMENT_STAGE_IDS.has(id), "Act 1 card %d must not be marked in development" % id)
+			_equal("ยังไม่ปลดล็อก", LevelSelectView._locked_button_text(id))
 			continue
 		_check(LevelSelectView.IN_DEVELOPMENT_STAGE_IDS.has(id), "card %d should be in development" % id)
+		_equal("เร็ว ๆ นี้", LevelSelectView._locked_button_text(id))
 		_check(message.contains("เร็ว ๆ นี้"), "card %d lock text should say coming soon, got '%s'" % [id, message])
 		_check(not message.contains("ต้องผ่านด่านก่อนหน้า"), "card %d lock text must not ask to clear the previous floor" % id)
 		_check(not LevelSelectView._is_stage_unlocked(id), "card %d must stay locked" % id)
-	# หน้าสรุปชั้น 15: มีแผงปิดภาค ปุ่มถัดไปพากลับหน้าเลือกด่าน และไม่มีแถวเหรียญ / ชั้น 14 ไม่มีแผง
+	# แท็บภาค 2–3: ภาคที่ยังสร้างไม่เสร็จบอก "เร็ว ๆ นี้" ไม่ใช่ให้ผ่านบทก่อนหน้า
+	_check(not LevelSelectView._is_act_in_development(1), "Act 1 is playable")
+	for act in [2, 3]:
+		_check(LevelSelectView._is_act_in_development(act), "Act %d should be in development" % act)
+		_equal(LevelSelectView.COMING_SOON_MESSAGE, LevelSelectView._act_locked_message(act))
+	# หน้าสรุปชั้น 15: หัว "จบภาค 1" แผงปิดภาค ปุ่มกลับหน้าเลือกด่านปุ่มเดียว และไม่มีแถวเหรียญ / ชั้น 14 คงเดิม
 	var previous := GameProgressManager.get_selected_level_number()
 	for level in [15, 14]:
 		GameProgressManager.set_selected_level_number(level)
@@ -1613,6 +1620,18 @@ func _t_act1_closure() -> void:
 		var column := modal.get_node("WindowPanel/VBoxMain/Margin/VBox")
 		var next_label := modal.get_node("WindowPanel/VBoxMain/Margin/VBox/HBoxButtons/BtnNextLevel/VBoxContent/Label") as Label
 		var panel := column.get_node_or_null("ActClosurePanel") as Control
+		var window_title := (modal.get_node("WindowPanel/VBoxMain/TitleBar/TitleLabel") as Label).text
+		var select_icon := (modal.get_node("WindowPanel/VBoxMain/Margin/VBox/HBoxButtons/BtnLevelSelect/VBoxContent/Icon") as TextureRect).texture
+		var next_icon := (modal.get_node("WindowPanel/VBoxMain/Margin/VBox/HBoxButtons/BtnNextLevel/VBoxContent/Icon") as TextureRect).texture
+		var visible_buttons: Array[String] = []
+		var to_level_select := 0
+		for button in column.get_node("HBoxButtons").get_children():
+			if button is Button and (button as Button).visible:
+				var text := (button.get_node("VBoxContent/Label") as Label).text
+				visible_buttons.append(text)
+				if text.contains("หน้าเลือกด่าน"):
+					to_level_select += 1
+		_equal(1, to_level_select)
 		for label in modal.find_children("*", "Label", true, false):
 			_check(not (label as Label).text.contains("เหรียญ"), "no coin system yet (P8), got '%s'" % (label as Label).text)
 		if level == 15:
@@ -1621,10 +1640,16 @@ func _t_act1_closure() -> void:
 				var title := panel.find_child("Title", true, false) as Label
 				_equal("จบภาค 1 — หอคอยเวทมนตร์", title.text if title else "")
 			_equal("กลับหน้าเลือกด่าน", next_label.text)
+			_equal("จบภาค 1", window_title)
+			_equal(["เล่นอีกครั้ง", "กลับหน้าเลือกด่าน"] as Array[String], visible_buttons)
+			_check(next_icon == select_icon, "the back-to-level-select button should use the level-select icon")
 			var window := modal.get_node("WindowPanel") as Control
 			_check(window.size.y <= 1080.0, "floor 15 summary should fit a 1080p screen, got %s" % window.size)
 		else:
 			_check(panel == null, "floor 14 must not show the Act 1 closure panel")
 			_equal("ด่านต่อไป", next_label.text)
+			_equal("ผ่านด่านสำเร็จ", window_title)
+			_equal(["เล่นอีกครั้ง", "กลับไปหน้าเลือกด่าน", "ด่านต่อไป"] as Array[String], visible_buttons)
+			_check(next_icon != select_icon, "floor 14's next button keeps its own icon")
 		modal.free()
 	GameProgressManager.set_selected_level_number(previous)

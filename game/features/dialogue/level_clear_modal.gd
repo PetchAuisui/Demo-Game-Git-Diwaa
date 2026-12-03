@@ -3,6 +3,8 @@ extends Control
 ## หน้าต่างสรุปผลเมื่อผ่านด่าน (Level Clear / Success Modal)
 ## แสดงโครงสร้างหน้าต่าง Success พร้อมผลดาว สรุปคะแนน คีย์เวิร์ดประจำด่าน
 ## และปุ่มควบคุม 3 ปุ่ม: "เล่นอีกครั้ง", "กลับไปหน้าเลือกด่าน", "ด่านต่อไป"
+## ยกเว้นด่านสุดท้ายของภาค 1 (ชั้น 15): หัวหน้าต่าง "จบภาค 1" + แผงปิดภาค และเหลือ 2 ปุ่ม
+## "เล่นอีกครั้ง" กับ "กลับหน้าเลือกด่าน" (ปุ่มถัดไปใช้ไอคอนหน้าเลือกด่าน ส่วนปุ่มกลับไปหน้าเลือกด่านเดิมถูกซ่อน)
 
 @onready var btn_replay: Button = $WindowPanel/VBoxMain/Margin/VBox/HBoxButtons/BtnReplay
 @onready var btn_level_select: Button = $WindowPanel/VBoxMain/Margin/VBox/HBoxButtons/BtnLevelSelect
@@ -21,6 +23,7 @@ const FRAME_DURATION := 0.09 # ~11 fps matching original Animated Star GIF (100m
 ## ด่านสุดท้ายของภาค 1: ผ่านแล้วแสดงแผงปิดภาค และปุ่มถัดไปพากลับหน้าเลือกด่าน (ภาค 2 ยังไม่เปิด)
 const ACT1_FINAL_LEVEL := 15
 const ACT_CLOSURE_BUTTON_TEXT := "กลับหน้าเลือกด่าน"
+const ACT_CLOSURE_WINDOW_TITLE := "จบภาค 1"
 
 var _anim_gold_stars: Array[TextureRect] = []
 var _anim_frame: int = 0
@@ -184,14 +187,24 @@ static func act_closure_text(level_id: int) -> String:
 			FragmentLedger.collected_before(level_id + 1), FragmentLedger.TOTAL]
 
 
-## ผ่านด่านสุดท้ายของภาค 1: แผงปิดภาคเหนือแถวปุ่ม และปุ่มถัดไปบอกตรง ๆ ว่าพากลับหน้าเลือกด่าน
+## ผ่านด่านสุดท้ายของภาค 1: หัวหน้าต่าง "จบภาค 1" แผงปิดภาคเหนือแถวปุ่ม และเหลือปุ่มกลับหน้าเลือกด่านปุ่มเดียว
+## (ปุ่มถัดไปเปลี่ยนป้ายและไอคอนเป็นหน้าเลือกด่าน ส่วนปุ่มกลับไปหน้าเลือกด่านเดิมถูกซ่อน ไม่ให้มีสองปุ่มที่ทำอย่างเดียวกัน)
 func _apply_act_closure() -> void:
 	var text := act_closure_text(level_number)
 	if text.is_empty() or btn_next_level == null:
 		return
+	var window_title := get_node_or_null("WindowPanel/VBoxMain/TitleBar/TitleLabel") as Label
+	if window_title:
+		window_title.text = ACT_CLOSURE_WINDOW_TITLE
 	var next_label := btn_next_level.get_node_or_null("VBoxContent/Label") as Label
 	if next_label:
 		next_label.text = ACT_CLOSURE_BUTTON_TEXT
+	if btn_level_select:
+		var select_icon := btn_level_select.get_node_or_null("VBoxContent/Icon") as TextureRect
+		var next_icon := btn_next_level.get_node_or_null("VBoxContent/Icon") as TextureRect
+		if select_icon and next_icon:
+			next_icon.texture = select_icon.texture
+		btn_level_select.visible = false
 	var buttons := btn_next_level.get_parent()
 	var column := buttons.get_parent() if buttons else null
 	if column == null or column.has_node("ActClosurePanel"):
