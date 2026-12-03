@@ -43,3 +43,10 @@ static func base_url() -> String:
 		push_error("AuthConfig: release builds require an https:// server address.")
 		return ""
 	return RELEASE_BASE_URL
+
+
+## เกมตัวจริงที่ยังไม่มี server บัญชี (ที่อยู่ยังเป็น .invalid): เล่นแบบผู้เยี่ยมชม (guest) อย่างเดียว
+## หน้าเปิดเกมจะไปฟอร์ม guest ทันที ไม่ติดต่อ server และไม่มีทางไปหน้าเข้าสู่ระบบ / สมัคร
+## debug build (รันจาก editor / --headless) คืน false เสมอ จึงทำงานเหมือนเดิมกับ server ในเครื่อง
+static func is_offline_release() -> bool:
+	return not OS.is_debug_build() and RELEASE_BASE_URL.ends_with(".invalid")
