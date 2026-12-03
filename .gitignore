@@ -18,3 +18,6 @@ TestResults/
 *.key
 [Bb]in/
 [Oo]bj/
+# Export output (release.yml / godot --export-release)
+build/
+dist/

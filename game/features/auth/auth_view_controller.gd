@@ -97,6 +97,10 @@ var _cooldown_until_msec := 0
 var _cooldown_timer: Timer
 var _login_submit_text := ""
 var _register_submit_text := ""
+# เกมตัวจริงที่ยังไม่มี server บัญชี (ดู AuthConfig.is_offline_release): เปิดมาเป็นฟอร์ม guest ทันที
+# ไม่ติดต่อ server และซ่อนทุกทางไปหน้าเข้าสู่ระบบ / สมัคร (debug build เป็น false เสมอ ทำงานเหมือนเดิม)
+# อ่านค่าตอนสร้าง node (ก่อน _ready) สคริปต์ตรวจหน้าจอจึงตั้งค่านี้เองได้ก่อนใส่ node เข้า tree
+var _offline_release := AuthConfig.is_offline_release()
 
 
 func _ready() -> void:
@@ -216,6 +220,9 @@ func _on_register_tab_pressed() -> void:
 
 
 func _show_login() -> void:
+	if _offline_release:
+		_show_guest()
+		return
 	_apply_background(LOGIN_BG_PATH)
 	_login_form.visible = true
 	_register_form.visible = false
@@ -232,6 +239,9 @@ func _show_login() -> void:
 
 
 func _show_register() -> void:
+	if _offline_release:
+		_show_guest()
+		return
 	_apply_background(REGISTER_BG_PATH)
 	_login_form.visible = false
 	_register_form.visible = true
@@ -261,13 +271,24 @@ func _show_guest() -> void:
 
 
 ## เปิดหน้านี้: มีผู้เล่นอยู่แล้ว (ล็อกอินค้างไว้ / guest) → ไปหน้าเริ่ม / ยังไม่มี → หน้าเข้าสู่ระบบ
+## เกมตัวจริงที่ยังไม่มี server (_offline_release) → ฟอร์ม guest ทันที ไม่เช็ค server จึงไม่มีแถบ "เชื่อมต่อ server ไม่ได้"
 ## เรื่องอายุ: ไม่ถามตอนเปิดเกมแล้ว ถามตอนสมัครเท่านั้นด้วยช่องติ๊ก "อายุ 20 ปีขึ้นไป" ในหน้านโยบาย (privacy_notice.gd)
 func _route_on_open() -> void:
 	if PlayerSession.has_player():
 		get_tree().change_scene_to_file.call_deferred(PlayerSession.START_SCENE)
 		return
+	if _offline_release:
+		_hide_login_routes()
+		_show_guest()
+		return
 	_show_login()
 	_check_connection.call_deferred()
+
+
+## release ที่ยังไม่มี server: ซ่อนแท็บเข้าสู่ระบบ / สมัคร และลิงก์ "กลับไปหน้าเข้าสู่ระบบ" ในฟอร์ม guest
+func _hide_login_routes() -> void:
+	(get_node("%TabStrip") as Control).visible = false
+	(_guest_back_link.get_parent() as Control).visible = false
 
 
 func _apply_background(path: String) -> void:
