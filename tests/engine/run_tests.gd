@@ -1632,19 +1632,25 @@ func _t_sandbox_escape_guards() -> void:
 	await _run_git("git config --global user.name X", session)
 	await _run_git("git config --global user.email x@git-diwaa.local", session)
 
-	# GIT_DIR ที่สืบทอดมาจากเครื่องต้องไม่พาคาถาไปเขียน repo อื่น (คืนค่า env เดิมหลังเทสต์)
-	var had_git_dir := OS.has_environment("GIT_DIR")
-	var previous_git_dir := OS.get_environment("GIT_DIR")
-	OS.set_environment("GIT_DIR", outer.path_join(".git"))
+	# GIT_DIR / GIT_COMMON_DIR / GIT_CONFIG ที่สืบทอดมาจากเครื่องต้องไม่พาคาถาไปเขียน repo อื่น (คืนค่า env เดิมหลังเทสต์)
+	var inherited := {"GIT_DIR": outer.path_join(".git"), "GIT_COMMON_DIR": outer.path_join(".git"),
+			"GIT_CONFIG": outer.path_join(".git").path_join("config")}
+	var previous_env := {}
+	for key: String in inherited:
+		previous_env[key] = OS.get_environment(key) if OS.has_environment(key) else null
+		OS.set_environment(key, inherited[key])
+	var configured := await session.execute("git config --global user.name X")
 	var init := await session.execute("git init")
 	var add := await session.execute("git add .")
 	var commit := await session.execute("git commit -m inside")
-	if had_git_dir:
-		OS.set_environment("GIT_DIR", previous_git_dir)
-	else:
-		OS.unset_environment("GIT_DIR")
-	_check(init.success and add.success and commit.success,
-			"init/add/commit with GIT_DIR set: %s | %s | %s" % [init.output, add.output, commit.output])
+	for key: String in previous_env:
+		if previous_env[key] == null:
+			OS.unset_environment(key)
+		else:
+			OS.set_environment(key, previous_env[key])
+	_check(configured.success and init.success and add.success and commit.success,
+			"config/init/add/commit with inherited GIT_* set: %s | %s | %s | %s"
+			% [configured.output, init.output, add.output, commit.output])
 	var snapshot := await session.inspect()
 	if _check(snapshot.is_initialized and snapshot.commits.size() == 1, "the commit lands in the player repository"):
 		_equal("inside", snapshot.commits[0].subject)
