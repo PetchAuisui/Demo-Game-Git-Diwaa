@@ -21,7 +21,8 @@ enum Kind {
 	DIMENSIONS_MERGED,
 	DIMENSION_CLASH, # conflict
 	PORTAL_SEND,     # push
-	PORTAL_RECEIVE,  # pull / fetch นำ commit ใหม่มา
+	PORTAL_RECEIVE,  # pull นำ commit ใหม่ลงคัมภีร์ (branch ในเครื่องขยับ)
+	PORTAL_PEEK,     # fetch เห็น commit ใหม่ในคลัง (origin/* ขยับ) แต่คัมภีร์และผ้าปูยังไม่เปลี่ยน
 	FIZZLE,          # คำสั่งล้มเหลว / ถูกปฏิเสธ
 }
 
@@ -42,6 +43,7 @@ const TITLES := {
 	Kind.DIMENSION_CLASH: "มิติปะทะกัน!",
 	Kind.PORTAL_SEND: "ส่งผ่านประตูสู่คลังเวท",
 	Kind.PORTAL_RECEIVE: "ความรู้ไหลมาจากคลังเวท",
+	Kind.PORTAL_PEEK: "หน้าใหม่ลอยรออยู่ที่ประตูคลัง",
 	Kind.FIZZLE: "คาถาไม่ตอบสนอง",
 }
 
@@ -55,7 +57,7 @@ const MEANINGS := {
 	Kind.FROM_ALTAR: "นำออกจาก staging area",
 	Kind.INSCRIBED: "สร้าง commit ใหม่",
 	Kind.TIME_REWIND: "ย้าย HEAD กลับไป commit ก่อนหน้า",
-	Kind.CURSE_LIFTED: "คืนไฟล์กลับเป็นแบบที่ commit ไว้",
+	Kind.CURSE_LIFTED: "ฟื้นผ้าปูให้เหมือนของบนแท่นเตรียม (ถ้าไม่ได้วางไว้ = เหมือนที่จารึกล่าสุด) รอยบนผ้าปูหายจริง",
 	Kind.DIMENSION_SPLIT: "สร้าง branch ใหม่",
 	Kind.DIMENSION_CLOSED: "ลบ branch",
 	Kind.DIMENSION_STEP: "เปลี่ยน branch",
@@ -63,6 +65,7 @@ const MEANINGS := {
 	Kind.DIMENSION_CLASH: "merge conflict — ต้องแก้ไฟล์เอง",
 	Kind.PORTAL_SEND: "push ขึ้น remote",
 	Kind.PORTAL_RECEIVE: "ได้ commit ใหม่จาก remote",
+	Kind.PORTAL_PEEK: "ส่องคลัง: หน้าใหม่ลอยรออยู่ที่ประตูคลัง แต่คัมภีร์และผ้าปูยังไม่เปลี่ยน",
 	Kind.FIZZLE: "คำสั่งไม่สำเร็จ",
 }
 
@@ -153,7 +156,7 @@ static func _detect_repository_changes(before: GitRepositorySnapshot, after: Git
 		# commit ที่ถูกย้อนผ่านอาจหายจาก log --all หลัง reset จึงต้องใช้ประวัติจากทั้งสอง snapshot
 		if not before_head.is_empty() and is_ancestor([before, after], after_head, before_head):
 			effects.append(_make(Kind.TIME_REWIND, head.subject if head != null else "", "graph"))
-		elif spell in ["pull", "fetch"]:
+		elif spell == "pull":
 			effects.append(_make(Kind.PORTAL_RECEIVE, head.subject if head != null else "", "graph"))
 		elif (head != null and head.parent_ids.size() > 1) or spell == "merge":
 			effects.append(_make(Kind.DIMENSIONS_MERGED, head.subject if head != null else "", "graph"))
@@ -165,9 +168,9 @@ static func _detect_repository_changes(before: GitRepositorySnapshot, after: Git
 
 	if spell == "push" and _remote_refs(before) != _remote_refs(after):
 		effects.append(_make(Kind.PORTAL_SEND, str(after.current_branch), "graph"))
-	elif spell == "fetch" and _remote_refs(before) != _remote_refs(after) \
-			and not effects.any(func(e: Dictionary) -> bool: return e["kind"] == Kind.PORTAL_RECEIVE):
-		effects.append(_make(Kind.PORTAL_RECEIVE, "origin", "graph"))
+	elif spell == "fetch" and _remote_refs(before) != _remote_refs(after):
+		# fetch ขยับแค่ origin/* — หน้าใหม่รออยู่ที่ประตูคลัง คัมภีร์ (branch ในเครื่อง) และผ้าปูไม่เปลี่ยน
+		effects.append(_make(Kind.PORTAL_PEEK, "origin", "graph"))
 
 	if not head_moved and same_branch:
 		var before_staged := _staged(before)
