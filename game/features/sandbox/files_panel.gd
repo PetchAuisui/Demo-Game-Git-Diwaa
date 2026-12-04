@@ -81,6 +81,8 @@ var _mouse_held_on_list := false
 ## โฟลเดอร์ที่รอพับ/กางเมื่อปล่อยเมาส์ ("" = ไม่มี)
 var _pending_toggle_path := ""
 var _drag_in_progress := false
+## โหมดแก้อักขระอย่างเดียว (ภารกิจที่ files_mode = "edit_only"): ไม่มีปุ่มไฟล์ใหม่/โฟลเดอร์ใหม่/เปลี่ยนชื่อ/ลบ และลากย้ายไม่ได้
+var _edit_only := false
 var _root_drop_highlighted := false
 var _list_panel_style: StyleBox
 var _root_drop_style: StyleBoxFlat
@@ -180,6 +182,21 @@ func _setup_create_dialog(dialog: ConfirmationDialog, name_input: LineEdit) -> v
 	dialog.get_cancel_button().custom_minimum_size = Vector2(112, 46)
 	dialog.register_text_enter(name_input)
 	name_input.text_changed.connect(func(text: String) -> void: dialog.get_ok_button().disabled = text.strip_edges().is_empty())
+
+
+## เปิด/ปิดโหมดแก้อักขระอย่างเดียว: เหลือแค่เปิด แก้ และบันทึกไฟล์ที่มีอยู่
+## (ซ่อนปุ่มไฟล์ใหม่ โฟลเดอร์ใหม่ เปลี่ยนชื่อ ลบ และปิดการลากย้ายซึ่งเท่ากับการเปลี่ยนที่อยู่ไฟล์)
+func set_edit_only(on: bool) -> void:
+	_edit_only = on
+	_workspace_actions.visible = not on and _open_file_path.is_empty()
+	var empty_hint := _empty_state.get_node_or_null("EmptyLayout/EmptyHint") as Control
+	if empty_hint != null:
+		empty_hint.visible = not on
+	_update_action_buttons()
+
+
+func is_edit_only() -> bool:
+	return _edit_only
 
 
 func set_entries(entries: Array[WorkspaceEntryDisplayItem]) -> void:
@@ -530,7 +547,7 @@ func _show_empty_editor() -> void:
 	_editor.clear()
 	_suppress_text_changed = false
 	_title_label.text = panel_title
-	_workspace_actions.visible = true
+	_workspace_actions.visible = not _edit_only
 	_navigator_surface.visible = true
 	_editor_surface.visible = false
 	_editor_layout.visible = false
@@ -549,6 +566,8 @@ func _update_dirty_state() -> void:
 
 
 func _show_create_dialog(dialog: ConfirmationDialog, input: LineEdit) -> void:
+	if _edit_only:
+		return
 	input.clear()
 	dialog.get_ok_button().disabled = true
 	var folder := _build_path_in_selected_folder("dummy").get_base_dir()
@@ -576,7 +595,7 @@ func _on_create_folder_confirmed() -> void:
 
 
 func _on_rename_button_pressed() -> void:
-	if _selected_path.is_empty():
+	if _selected_path.is_empty() or _edit_only:
 		return
 	_rename_input.text = _selected_path.get_file()
 	_rename_message.text = "เปลี่ยนชื่อ '%s'" % _selected_path
@@ -599,7 +618,7 @@ func _on_rename_confirmed() -> void:
 
 
 func _on_delete_button_pressed() -> void:
-	if _selected_path.is_empty():
+	if _selected_path.is_empty() or _edit_only:
 		return
 	var kind := "โฟลเดอร์และไฟล์ทั้งหมดภายใน" if _selected_is_directory else "ไฟล์"
 	_delete_message.text = "ต้องการลบ%s '%s' หรือไม่?" % [kind, _selected_path]
@@ -635,6 +654,8 @@ func _update_action_buttons() -> void:
 	_open_button.disabled = not has_selection or _selected_is_directory
 	_rename_button.disabled = not has_selection
 	_delete_button.disabled = not has_selection
+	_rename_button.visible = not _edit_only
+	_delete_button.visible = not _edit_only
 
 
 ## ปล่อยเมาส์ที่ไหนก็ได้ = เลิกกดค้าง แม้รายการจะถูกซ่อนไปก่อนปล่อย (เช่น ดับเบิลคลิกเปิดไฟล์)
@@ -701,7 +722,7 @@ func _flush_pending_toggle() -> void:
 
 
 func _get_list_drag_data(_at_position: Vector2) -> Variant:
-	if _is_busy or _pressed_entry_path.is_empty():
+	if _is_busy or _edit_only or _pressed_entry_path.is_empty():
 		return null
 	var index := _index_of_path(_pressed_entry_path)
 	if index < 0:
@@ -745,7 +766,7 @@ func _resolve_drop_target(at_position: Vector2) -> Dictionary:
 
 
 func _is_valid_move(data: Variant, folder: String) -> bool:
-	if _is_busy or not (data is Dictionary) or data.get("type") != DRAG_TYPE:
+	if _is_busy or _edit_only or not (data is Dictionary) or data.get("type") != DRAG_TYPE:
 		return false
 	var source: String = data.path
 	if source.get_base_dir() == folder:

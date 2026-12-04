@@ -81,6 +81,8 @@ func _run() -> void:
 	await _test("fragment ledger: 20 fragments, every existing level awards its own scroll fragment", _t_fragment_ledger)
 	await _test("terminal: a merge conflict is a dimension clash, other failures are not", _t_dimension_clash)
 	await _test("hints: multi-level hints capped by Act, legacy single hint, Miura auto-help off in Act 3", _t_hint_levels)
+	await _test("mission checks v1: content, fetched, branch_absent branches, on_branch and exclude follow the real repository", _t_v1_state_checks)
+	await _test("mission terminal: Git spells only during missions, dev commands debug-only, no Mock fallback in missions", _t_mission_terminal_git_only)
 	await _test("level select: 24 magic-world cards, Act 3 has 4 floors, no untaught commands", _t_level_select_cards)
 	await _test("act 1 closure: floor 15 closes Act 1, floors 16-24 say coming soon, no coin reward", _t_act1_closure)
 	await _test("graph: floors 1-20 hide commit hashes and show HEAD as a bookmark, not a label", _t_graph_story_mode)
@@ -983,6 +985,10 @@ func _play_level(level: int, step: int, commands: Array[String]) -> Dictionary:
 	if not _check(mission != null, "level %d step %d should exist" % [level, step]):
 		return {}
 	var session := await _fresh_session("level-%02d-%d" % [level, step], LevelMission.build_remote_seed(mission.remote))
+	# เหมือน SandboxGameView: เป้าหมายแบบ state อ่านไฟล์จริง (content / exclude) ผ่านพื้นที่ทำงานของ session
+	mission.file_reader = func(path: String) -> Variant:
+		var read := session.files.read_all_text(path)
+		return read.value if read.ok else null
 	for action in mission.setup:
 		await _world_action(session, action, level)
 	var room: RoomGame = RoomGame.from_config(mission.room) if not mission.room.is_empty() else null
@@ -1582,6 +1588,176 @@ func _t_fragment_ceremony_slots() -> void:
 	_check(first.position.x >= host_rect.position.x and last.end.x <= host_rect.end.x, "slots leave the screen: %s .. %s" % [first, last])
 	_check(absf((first.position.x + last.end.x) * 0.5 - host_rect.get_center().x) <= 1.0, "slots off-centre: %s .. %s" % [first, last])
 	host.free()
+
+
+# ───────────── R3: เครื่องตรวจภารกิจและวงร่ายเวทในด่าน ─────────────
+
+
+## modifier/check ใหม่ของ LevelMission ตรวจกับ repo จริงด้วย objective สังเคราะห์ (ไม่พึ่งไฟล์ด่าน)
+func _t_v1_state_checks() -> void:
+	_equal(LevelMission.FILES_MODE_FULL, LevelMission.create(1, 1).files_mode)
+	var session := await _fresh_session("v1-state-checks")
+	if not _check(session != null, "session should start"):
+		return
+	var reader := func(path: String) -> Variant:
+		var read := session.files.read_all_text(path)
+		return read.value if read.ok else null
+	await _run_git("git config --global user.name \"Vel\"", session)
+	await _run_git("git config --global user.email \"vel@magic-tower.local\"", session)
+	await _run_git("git init", session)
+
+	# content: เส้นปะทะยังอยู่ = ไม่ผ่าน · แก้ตามกฎในคำจารึก = ผ่าน · ไม่มี reader = ไม่ผ่าน
+	await _commit_file(session, "altar-core.txt", "แกนแท่นบูชา: ไฟ\n", "ไฟ")
+	await _run_git("git switch -c experiment", session)
+	await _commit_file(session, "altar-core.txt", "แกนแท่นบูชา: น้ำ\n", "น้ำ")
+	await _run_git("git switch main", session)
+	await _commit_file(session, "altar-core.txt", "แกนแท่นบูชา: ลม\n", "ลม")
+	var clash := await session.execute("git merge experiment")
+	_check(SandboxGameView.is_dimension_clash(clash), "the merge should clash: " + clash.output)
+	var judged := {"check": "staged", "paths": ["altar-core.txt"],
+			"content": {"altar-core.txt": {"has": ["แกนแท่นบูชา: ไอน้ำ"], "lacks": ["<<<<<<<", "=======", ">>>>>>>"]}}}
+	await _run_git("git add altar-core.txt", session)
+	_check(not LevelMission.evaluate_state(judged, await session.inspect(), reader), "conflict markers are still in the file")
+	_write("altar-core.txt", "แกนแท่นบูชา: ไอน้ำ\n", session)
+	await _run_git("git add altar-core.txt", session)
+	var snapshot := await session.inspect()
+	_check(LevelMission.evaluate_state(judged, snapshot, reader), "the file follows the inscription's rule")
+	_check(not LevelMission.evaluate_state(judged, snapshot), "without a reader content cannot pass")
+	var mission := LevelMission.new()
+	var goal := judged.duplicate(true)
+	goal["id"] = "judge"
+	goal["type"] = "state"
+	mission.objectives.append(goal)
+	_check(mission.on_command("git status", true, "", snapshot).is_empty(), "a mission without a reader cannot judge content")
+	mission.file_reader = reader
+	_equal(["judge"], Array(mission.on_command("git status", true, "", snapshot)))
+	await _run_git("git commit -m \"หลอม\"", session)
+
+	# on_branch: จารึกกุญแจบน main ไม่นับ · จารึกในมิติ experiment จึงนับ
+	var key_on_experiment := {"check": "committed", "paths": ["key.txt"], "on_branch": "experiment"}
+	await _commit_file(session, "key.txt", "กุญแจ\n", "กุญแจบน main")
+	snapshot = await session.inspect()
+	_check(LevelMission.evaluate_state({"check": "committed", "paths": ["key.txt"]}, snapshot), "inscribed on main")
+	_check(not LevelMission.evaluate_state(key_on_experiment, snapshot), "inscribed in the wrong dimension")
+	await _run_git("git switch experiment", session)
+	await _commit_file(session, "key.txt", "กุญแจ\n", "กุญแจบน experiment")
+	_check(LevelMission.evaluate_state(key_on_experiment, await session.inspect()), "inscribed in the experiment dimension")
+	await _run_git("git switch main", session)
+
+	# branch_absent + branches: ทุกชื่อต้องหาย
+	await _run_git("git branch phantom-a", session)
+	await _run_git("git branch phantom-b", session)
+	var both_gone := {"check": "branch_absent", "branches": ["phantom-a", "phantom-b"]}
+	_check(not LevelMission.evaluate_state(both_gone, await session.inspect()), "both phantoms are still there")
+	await _run_git("git branch -d phantom-a", session)
+	snapshot = await session.inspect()
+	_check(not LevelMission.evaluate_state(both_gone, snapshot), "one phantom is still there")
+	_check(LevelMission.evaluate_state({"check": "branch_absent", "branch": "phantom-a"}, snapshot), "the single-branch form still works")
+	await _run_git("git branch -d phantom-b", session)
+	snapshot = await session.inspect()
+	_check(LevelMission.evaluate_state(both_gone, snapshot), "both phantoms are gone")
+	_check(not LevelMission.evaluate_state({"check": "branch_absent", "branch": "main", "branches": ["phantom-a"]}, snapshot),
+			"branch and branches combine: main still exists")
+
+	# exclude: ม้วนคำสาปไร้ตรา/ถูกลบ = ผ่าน · บนแท่น/ในคัมภีร์ = ไม่ผ่าน
+	var curse_free := {"check": "cast", "exclude": ["curse.txt"]}
+	_write("curse.txt", "[ม้วนคำสาป]\n", session)
+	_check(LevelMission.evaluate_state(curse_free, await session.inspect(), reader), "an untracked curse is outside the tome")
+	_check(session.files.delete("curse.txt").ok, "delete curse.txt")
+	_check(LevelMission.evaluate_state(curse_free, await session.inspect(), reader), "a deleted curse must not block the goal")
+	_write("curse.txt", "[ม้วนคำสาป]\n", session)
+	await _run_git("git add curse.txt", session)
+	_check(not LevelMission.evaluate_state(curse_free, await session.inspect(), reader), "the curse is on the altar")
+	await _run_git("git commit -m \"คำสาป\"", session)
+	snapshot = await session.inspect()
+	_check(not LevelMission.evaluate_state(curse_free, snapshot, reader), "the curse is inscribed in the tome")
+	_check(not LevelMission.evaluate_state(curse_free, snapshot), "without a reader a clean tracked file counts as inscribed")
+	session.dispose()
+
+	# fetched: ข่าวใหม่ของคลังต้องมาถึงเครื่อง (origin/main ขยับ) — fetch หรือ pull ก็ผ่าน ไม่มีทางตัน
+	for spell in ["git fetch", "git pull"]:
+		var seed := LevelMission.build_remote_seed({"name": "news-tome", "commits": [
+			{"message": "หนึ่ง", "files": {"a.txt": "1\n"}},
+			{"message": "สอง", "files": {"b.txt": "2\n"}},
+			{"branch": "news", "message": "ข่าวใหม่", "files": {"news.txt": "3\n"}},
+		]})
+		var vault := await _fresh_session("v1-fetched", seed)
+		if not _check(vault != null, "vault session should start"):
+			return
+		await _run_git("git config --global user.name \"Vel\"", vault)
+		await _run_git("git config --global user.email \"vel@magic-tower.local\"", vault)
+		await _run_git("git clone " + seed.clone_url, vault)
+		await _run_git("git reset --hard HEAD~1", vault)
+		var fetched := {"check": "fetched", "count": 3}
+		_check(not LevelMission.evaluate_state(fetched, await vault.inspect()), "%s: origin/main has not moved yet" % spell)
+		var opened: OpResult = await vault.remote_host.open_pull_request("ข่าว", "", "user", "news", "main")
+		if _check(opened.ok, opened.message):
+			var merged := await vault.remote_host.merge_pull_request((opened.value as PullRequestInfo).number)
+			_check(merged.success, merged.message)
+		_check(not LevelMission.evaluate_state(fetched, await vault.inspect()), "%s: the vault moved but the tome has not heard yet" % spell)
+		await _run_git(spell, vault)
+		_check(LevelMission.evaluate_state(fetched, await vault.inspect()), "%s brings the vault's news" % spell)
+		vault.dispose()
+
+
+## วงร่ายเวทในภารกิจรับเฉพาะคาถา Git (P9), คำสั่งทดสอบมีเฉพาะ debug build นอกภารกิจ, ไม่มี Git = ไม่ใช้ Mock ในภารกิจ,
+## ปุ่ม ↺ เริ่มขั้นนี้ใหม่ระหว่างเล่น และแผงผ้าปูเวทแบบ edit_only
+func _t_mission_terminal_git_only() -> void:
+	for line in ["git status", "help", "clear", "  git   log --oneline "]:
+		_check(SandboxGameView.mission_command_allowed(line, true, false), "a mission should accept '%s'" % line)
+	for line in ["write a b", "cat a", "delete a", "say x", "files", "spells", "sandbox-reset", "exit",
+			"level 16", "ending", "cutscene ending", "cutscene central", "cutscene", "gitstatus", "hello"]:
+		for is_debug in [false, true]:
+			_check(not SandboxGameView.mission_command_allowed(line, true, is_debug),
+					"a mission should refuse '%s' (debug=%s)" % [line, is_debug])
+	for line in ["write a b", "cat a", "say x", "files", "sandbox-reset", "exit", "git status", "help"]:
+		_check(SandboxGameView.mission_command_allowed(line, false, false), "the free sandbox keeps '%s'" % line)
+	for line in ["level 16", "ending", "cutscene ending", "cutscene central", "cutscene"]:
+		_check(SandboxGameView.mission_command_allowed(line, false, true), "debug sandbox keeps the dev command '%s'" % line)
+		_check(not SandboxGameView.mission_command_allowed(line, false, false), "release has no dev command '%s'" % line)
+
+	_equal(SandboxGameView.MISSION_HELP_TEXT, SandboxGameView.help_text(true, true))
+	for in_mission in [true, false]:
+		var text := SandboxGameView.help_text(in_mission, false)
+		for dev in ["cutscene", "level 16"]:
+			_check(not text.contains(dev), "release help (mission=%s) mentions '%s'" % [in_mission, dev])
+	for word in ["write", "cat ", "delete", "sandbox-reset"]:
+		_check(not SandboxGameView.help_text(true, false).contains(word), "mission help mentions '%s'" % word)
+	_check(SandboxGameView.help_text(false, true).contains("cutscene"), "debug sandbox help lists the dev commands")
+
+	_check(not SandboxGameView.should_fallback_to_mock(true, false), "a release mission never falls back to Mock")
+	_check(not SandboxGameView.should_fallback_to_mock(true, true), "a mission never falls back to Mock")
+	_check(not SandboxGameView.should_fallback_to_mock(false, false), "release sandbox never falls back to Mock")
+	_check(SandboxGameView.should_fallback_to_mock(false, true), "debug free sandbox may use Mock")
+
+	# ปุ่ม ↺ เริ่มขั้นนี้ใหม่: มีตลอดระหว่างเล่น ไม่ใช่เฉพาะตอนแพ้
+	var mission := LevelMission.new()
+	mission.objectives.append({"id": "look", "type": "command", "commands": ["git status"], "text": "ส่อง"})
+	var panel := LevelMissionPanel.new()
+	root.add_child(panel)
+	panel.setup(mission)
+	_check(panel.is_restart_available(), "restart is offered while the step is in play")
+	panel.show_failed("แพ้")
+	_check(not panel.is_restart_available(), "defeat shows its own retry button instead")
+	panel.setup(mission)
+	_check(panel.is_restart_available(), "restart is back after retrying")
+	mission.on_command("git status", true, "")
+	panel.refresh()
+	_check(not panel.is_restart_available(), "no restart once the step is cleared")
+	panel.queue_free()
+
+	# แผงผ้าปูเวท edit_only: เหลือเปิด/แก้/บันทึก
+	var files := (load("res://features/sandbox/files_panel.tscn") as PackedScene).instantiate() as FilesPanel
+	root.add_child(files)
+	files.set_edit_only(true)
+	_check(files.is_edit_only())
+	for button in ["%NewFileButton", "%NewFolderButton", "%RenameButton", "%DeleteButton"]:
+		_check(not (files.get_node(button) as Control).is_visible_in_tree(), "edit_only hides %s" % button)
+	_check((files.get_node("%OpenButton") as Control).visible, "edit_only keeps the open button")
+	files.set_edit_only(false)
+	for button in ["%NewFileButton", "%RenameButton", "%DeleteButton"]:
+		_check((files.get_node(button) as Control).visible, "full mode shows %s again" % button)
+	files.queue_free()
 
 
 ## R4: กติกาห้องสำหรับ v1.0 — needs_tome "pages", hidden_dimensions และห้องประตูมิติที่มีคลื่น
