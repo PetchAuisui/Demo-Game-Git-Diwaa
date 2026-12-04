@@ -10,8 +10,14 @@ enum Page { REPOS, NEW_REPO, CODE, BLOB, COMMITS, BRANCHES, PULLS, NEW_PULL, PUL
 enum PullTab { CONVERSATION, COMMITS, FILES }
 
 const NO_SCROLL := -1
+## โหมดภารกิจ: แทนสูตรคำสั่งทั้งหมด (หน้า repo ว่าง / เมนู clone) ด้วยบรรทัดนี้ ไม่เฉลยปริศนาของชั้น
+const MISSION_LINK_TEXT := "ใช้คาถาในวงร่ายเวทเพื่อเชื่อมคัมภีร์กับคลังนี้"
+## clone ของ Git จริงสร้างโฟลเดอร์ใหม่ แต่ในเกม clone ลงพื้นที่ทำงานปัจจุบัน (ผ้าปู) เลย
+const CLONE_FOLDER_NOTE := "Git จริงจะสร้างโฟลเดอร์ใหม่ชื่อเดียวกับคลัง ในหอคอยคัมภีร์จะมาวางบนผ้าปูของนายเลย"
 
 var _account: GitRemoteAccount
+## true = เปิดจากในภารกิจของด่าน (ดู set_mission_mode)
+var _mission_mode := false
 var _host: GitRemoteHost
 var _back_button: Button
 var _restore_scroll := NO_SCROLL
@@ -139,6 +145,16 @@ func open(account: GitRemoteAccount) -> void:
 	_account = account
 	_host = null
 	go(Page.REPOS)
+
+
+## เปิดจากในภารกิจ (on = true): ซ่อนสูตรคำสั่งของหน้า repo ว่างและเมนู clone เหลือแค่ที่อยู่ (URL) ของคลัง
+## เรียกก่อน open() ได้ — ถ้าเปิดหน้าอยู่แล้วจะวาดหน้าปัจจุบันใหม่
+func set_mission_mode(on: bool) -> void:
+	if _mission_mode == on:
+		return
+	_mission_mode = on
+	if _account != null and is_inside_tree():
+		go(_page)
 
 
 ## เปิด repo ที่เลือกจากรายการ (เริ่มที่หน้า Code ของ repo นั้น)
@@ -611,8 +627,23 @@ func _add_readme(page: Control) -> void:
 
 ## repo ที่ยังไม่มีอะไรถูก push: หน้า Quick setup เป็นขั้นตอน 1-2-3 บอก URL และคำสั่งที่ใช้ใน terminal ของเกม
 ## (คำแนะนำวิธีใช้อยู่บนสุด เพราะผู้เล่นต้องกด Esc ออกไปพิมพ์ใน terminal แล้วกลับมาดูผล)
+## โหมดภารกิจ: เหลือแค่ URL กับบรรทัด MISSION_LINK_TEXT (สูตรคำสั่งคือเฉลยของชั้น)
 func _build_empty_repo() -> void:
 	var repo := _repo
+
+	var url_card := GitHubUi.card(16, 12)
+	var url_row := HBoxContainer.new()
+	url_row.add_theme_constant_override("separation", _s(10))
+	url_row.add_child(GitHubUi.pill("HTTPS", GitHubTheme.FG, GitHubTheme.BORDER))
+	url_row.add_child(_read_only_field(repo.clone_url))
+	url_row.add_child(GitHubUi.btn("Copy URL", func() -> void: DisplayServer.clipboard_set(repo.clone_url),
+			GhButtonKind.DEFAULT, GhIcon.COPY))
+	url_card.add_child(url_row)
+
+	if _mission_mode:
+		_content.add_child(url_card)
+		_content.add_child(GitHubUi.text(MISSION_LINK_TEXT, GitHubTheme.FG_MUTED, 16, false, false, true))
+		return
 
 	_content.add_child(GitHubUi.info(
 			"คลิกที่คำสั่งเพื่อคัดลอก → กด Esc กลับไปที่ terminal → วางด้วย Ctrl/⌘+V แล้วกด Enter ทีละบรรทัด → เปิดหน้านี้อีกครั้งเพื่อดูผลที่ push",
@@ -625,14 +656,6 @@ func _build_empty_repo() -> void:
 			GitHubTheme.FG_MUTED, 16, false, false, true))
 	_content.add_child(intro)
 
-	var url_card := GitHubUi.card(16, 12)
-	var url_row := HBoxContainer.new()
-	url_row.add_theme_constant_override("separation", _s(10))
-	url_row.add_child(GitHubUi.pill("HTTPS", GitHubTheme.FG, GitHubTheme.BORDER))
-	url_row.add_child(_read_only_field(repo.clone_url))
-	url_row.add_child(GitHubUi.btn("Copy URL", func() -> void: DisplayServer.clipboard_set(repo.clone_url),
-			GhButtonKind.DEFAULT, GhIcon.COPY))
-	url_card.add_child(url_row)
 	_content.add_child(url_card)
 
 	var step_one: Array[CodeLine] = [
@@ -660,7 +683,7 @@ func _build_empty_repo() -> void:
 	var clone := VBoxContainer.new()
 	clone.add_theme_constant_override("separation", _s(10))
 	clone.add_child(GitHubUi.text_bold("หรือ clone repo ว่างนี้ลงมาทำงานต่อ", GitHubTheme.FG, 16))
-	var clone_lines: Array[CodeLine] = [CodeLine.new("git clone " + repo.clone_url, "ดึง repo นี้ลงมาเป็นโฟลเดอร์ใหม่")]
+	var clone_lines: Array[CodeLine] = [CodeLine.new("git clone " + repo.clone_url, CLONE_FOLDER_NOTE)]
 	clone.add_child(GitHubUi.command_block(clone_lines))
 	_content.add_child(clone)
 
@@ -717,8 +740,12 @@ func _show_clone_menu(anchor: Button) -> void:
 	url_row.add_child(GitHubUi.btn("", func() -> void: DisplayServer.clipboard_set(url), GhButtonKind.DEFAULT, GhIcon.COPY))
 	column.add_child(url_row)
 
-	column.add_child(GitHubUi.text("พิมพ์คำสั่งนี้ใน terminal ของ Sandbox", GitHubTheme.FG_MUTED, 13))
-	column.add_child(GitHubUi.code_block(["git clone " + url] as Array[String]))
+	if _mission_mode:
+		# ในภารกิจไม่บอกสูตรคำสั่ง (เฉลยของชั้น) เหลือแค่ที่อยู่ของคลัง
+		column.add_child(GitHubUi.text(MISSION_LINK_TEXT, GitHubTheme.FG_MUTED, 13, false, false, true))
+	else:
+		column.add_child(GitHubUi.text("พิมพ์คำสั่งนี้ใน terminal ของ Sandbox", GitHubTheme.FG_MUTED, 13))
+		column.add_child(GitHubUi.code_block(["git clone " + url] as Array[String]))
 	_show_floating_panel(anchor, column)
 
 

@@ -13,6 +13,17 @@ const ACT2_START_LEVEL := 16
 const ACT1_LOOP_SHEET_PATH := "res://assets/cutscene/backgrounds/inside-tower-loop-Sheet.png"
 const ACT2_CENTRAL_SHEET_PATH := "res://assets/cutscene/backgrounds/central-tower-Sheet.png"
 
+## คำสั่งทดสอบโฟลว์ฉาก (dev): มีเฉพาะ debug build และนอกภารกิจ — ที่อื่นถือเป็นคำที่ไม่รู้จัก
+const DEV_COMMANDS: Array[String] = [
+	"cutscene central", "cutscene-central", "level 16", "level-16",
+	"cutscene ending", "cutscene-ending", "ending", "cutscene", "cutscenes",
+]
+## วงร่ายเวทในภารกิจรับเฉพาะคาถา Git (P9) — บรรทัดอื่นได้ข้อความนี้แทน
+const MISSION_GIT_ONLY_MESSAGE := "วงร่ายเวทรับเฉพาะคาถา Git — การอ่าน การเอ่ยคำ และการแก้อักขระทำในห้อง"
+const MISSION_HELP_TEXT := "พิมพ์คาถา Git ในวงร่ายเวท · คลิกของในห้องเพื่ออ่าน · ช่อง ✦ เอ่ยคำ · ปุ่มคำใบ้ · ↺ เริ่มขั้นนี้ใหม่"
+## ไม่มี Git ในเครื่อง: ภารกิจเล่นด้วย Mock ไม่ได้ (ด่านผ่านไม่ได้) ต้องบอกผู้เล่นตรง ๆ
+const GIT_REQUIRED_MESSAGE := "ต้องติดตั้ง Git ก่อนเล่น (ดาวน์โหลดที่ git-scm.com) แล้วเปิดเกมใหม่"
+
 const BG_SHEET_COLS := 11
 const BG_SHEET_ROWS := 12
 const BG_FRAME_COUNT := 132
@@ -213,7 +224,7 @@ func _setup_mission() -> void:
 		if _top_bar != null:
 			_top_bar.set_timer_visible(false)
 		return
-	_mission = LevelMission.create(GameProgressManager.get_selected_level_number(), step)
+	_mission = _create_mission(GameProgressManager.get_selected_level_number(), step)
 	if _mission == null:
 		if _top_bar != null:
 			_top_bar.set_timer_visible(false)
@@ -245,6 +256,22 @@ func _setup_mission() -> void:
 	else:
 		if _top_bar != null:
 			_top_bar.set_timer_visible(false)
+
+
+## สร้างภารกิจของขั้นพร้อมตัวอ่านไฟล์ (modifier content / exclude ของเป้าหมายแบบ state อ่านไฟล์จริงผ่านมัน)
+func _create_mission(level_num: int, step_num: int) -> LevelMission:
+	var mission := LevelMission.create(level_num, step_num)
+	if mission != null:
+		mission.file_reader = _read_workspace_text
+	return mission
+
+
+## เนื้อหาไฟล์ในพื้นที่ทำงาน หรือ null เมื่อไม่มีไฟล์/อ่านไม่ได้ (service ยังไม่พร้อม = อ่านไม่ได้)
+func _read_workspace_text(path: String) -> Variant:
+	if _sandbox_service == null:
+		return null
+	var read := _sandbox_service.read_file(path)
+	return read.value if read.ok else null
 
 
 ## สอนคาถาตอนที่ต้องใช้จริง: ขั้นที่มีคีย์ "teaches" แจกม้วนคาถาใหม่ตอนเริ่ม
@@ -450,10 +477,16 @@ func _check_room_defeat() -> void:
 	_mission_panel.show_failed("พลังของนายหมดลง… หอคอยส่งนายกลับไปเริ่มชั้นนี้ใหม่")
 
 
-## แพ้แล้วกดลองใหม่: สร้างพื้นที่ใหม่ ทำ setup ซ้ำ และเริ่มภารกิจกับห้องตั้งแต่ต้น
+## เริ่มขั้นนี้ใหม่ (แพ้แล้วกดลองใหม่ หรือกด ↺ ระหว่างเล่นแล้วยืนยัน): สร้างพื้นที่ใหม่ ทำ setup ซ้ำ
+## และเริ่มภารกิจกับห้องตั้งแต่ต้น (หัวใจเต็ม)
 func _on_room_retry() -> void:
-	if _mission == null:
+	if _mission == null or not _is_initialized or _is_leaving:
 		return
+	if _terminal_panel.is_executing() and not (_room != null and _room.is_failed()):
+		# คาถาก่อนหน้ายังไม่จบ (โลกกำลังเดินจังหวะ) — เริ่มใหม่ตอนนี้ผลของคาถานั้นจะซ้อนเข้ามาในโลกใหม่
+		_mission_panel.show_feedback("รอให้คาถาที่ร่ายอยู่จบก่อน แล้วค่อยเริ่มขั้นนี้ใหม่", true)
+		return
+	_terminal_panel.set_executing(true)
 	_terminal_panel.clear_output()
 	_terminal_panel.append_info("หอคอยสร้างชั้นนี้ขึ้นใหม่...")
 	var result := await _sandbox_service.reset()
@@ -461,8 +494,10 @@ func _on_room_retry() -> void:
 		return
 	if not result.ok:
 		_terminal_panel.append_error("เริ่มใหม่ไม่สำเร็จ: " + result.message)
+		_unlock_terminal()
 		return
-	_mission = LevelMission.create(_mission.level_number, _mission.step)
+	_mission = _create_mission(_mission.level_number, _mission.step)
+	_mistakes = 0
 	_mission_panel.setup(_mission)
 	_update_mission_prompt()
 	_setup_room()
@@ -475,8 +510,10 @@ func _on_room_retry() -> void:
 
 ## แผงภารกิจอยู่บนสุดของคอลัมน์ซ้าย ส่วนแผง Files อยู่ใต้ลงมา (ใช้พื้นที่เดิมของแผง Files)
 ## ซ่อนแผงที่ด่านนี้ยังไม่ถึงเนื้อหา เพื่อลดความสับสน (เช่น ด่าน 1 ใช้แค่ Terminal)
+## files_mode "edit_only" ของขั้น: แผงผ้าปูเวทเหลือแค่เปิด/แก้/บันทึก (ไม่มีสร้าง เปลี่ยนชื่อ ลบ)
 func _apply_contextual_panels() -> void:
 	_files_panel.visible = _mission.shows_panel("files")
+	_files_panel.set_edit_only(_mission.files_mode == LevelMission.FILES_MODE_EDIT_ONLY)
 	_git_graph_panel.visible = _mission.shows_panel("graph")
 	_git_graph_panel.set_floor(_mission.level_number)
 
@@ -661,6 +698,11 @@ func _initialize_sandbox() -> void:
 			return
 		if started.ok:
 			_sandbox_service = real_service
+		elif not should_fallback_to_mock(_mission != null, OS.is_debug_build()):
+			push_error("Real Git initialization failed (%s); Git must be installed to play." % started.message)
+			real_service.dispose()
+			_show_git_required()
+			return
 		else:
 			push_error("Real Git initialization failed (%s), falling back to Mock service." % started.message)
 			var mock_service := MockGitSandboxService.new()
@@ -691,6 +733,34 @@ func _initialize_sandbox() -> void:
 	await _refresh_state()
 
 
+## สร้าง Git จริงไม่สำเร็จแล้วจะใช้ Mock แทนได้ไหม: เฉพาะ sandbox อิสระใน debug build
+## ภารกิจของด่านตรวจจาก repo จริง เล่นด้วย Mock แล้วผ่านไม่ได้ ส่วน release ต้องบอกให้ติดตั้ง Git
+static func should_fallback_to_mock(in_mission: bool, is_debug: bool) -> bool:
+	return is_debug and not in_mission
+
+
+## ไม่มี Git ในเครื่อง: กล่องข้อความบอกให้ติดตั้ง พร้อมปุ่มกลับ (ช่องพิมพ์ล็อกไว้ เพราะไม่มีโลกให้ร่าย)
+func _show_git_required() -> void:
+	_level_timer_active = false
+	_terminal_panel.append_error(GIT_REQUIRED_MESSAGE)
+	var dialog := ConfirmationDialog.new()
+	dialog.name = "GitRequiredDialog"
+	dialog.title = "ต้องติดตั้ง Git"
+	dialog.borderless = true
+	dialog.unresizable = true
+	dialog.ok_button_text = _return_label()
+	if ResourceLoader.exists(DIALOG_THEME_PATH):
+		dialog.theme = load(DIALOG_THEME_PATH) as Theme
+	add_child(dialog)
+	var message := DialogStyle.apply(dialog, DialogStyle.DANGER, "!", "ต้องติดตั้ง Git ก่อนเล่น", true)
+	message.text = GIT_REQUIRED_MESSAGE
+	dialog.get_cancel_button().visible = false
+	dialog.size = Vector2i(560, 100)
+	dialog.confirmed.connect(_leave_sandbox)
+	dialog.canceled.connect(_leave_sandbox)
+	dialog.popup_centered()
+
+
 ## สร้าง "ปัญหาในโลก" ตั้งต้นของขั้นนี้ (ไฟล์บนผ้าปู, การจารึกก่อนหน้า) แบบเงียบ ก่อนผู้เล่นเริ่ม
 func _apply_mission_setup() -> void:
 	if _mission == null or _mission.setup.is_empty():
@@ -716,6 +786,8 @@ func _on_repo_pressed() -> void:
 		return
 
 	var view := (load("res://features/remote_repo/remote_repo_view.tscn") as PackedScene).instantiate() as RemoteRepoView
+	# ในภารกิจ หน้าคลังไม่บอกสูตรคำสั่ง (เฉลยของชั้น) เหลือแค่ที่อยู่ของคลัง
+	view.set_mission_mode(_mission != null)
 	view.back_requested.connect(func() -> void: view.queue_free())
 	add_child(view)
 	view.open(_sandbox_service.remote_account)
@@ -727,6 +799,13 @@ func _on_command_submitted(command: String) -> void:
 
 	var trimmed := command.strip_edges()
 	var lower := trimmed.to_lower()
+	var in_mission := _mission != null
+	var accepted := mission_command_allowed(trimmed, in_mission, OS.is_debug_build())
+
+	# ภารกิจ: วงร่ายเวทรับเฉพาะคาถา Git (+ help) — อ่าน เอ่ยคำ แก้อักขระ ทำในห้อง (P9) และไม่มีคำสั่งทดสอบ
+	if in_mission and not accepted:
+		_terminal_panel.append_info(MISSION_GIT_ONLY_MESSAGE)
+		return
 
 	# Exit sandbox (same as the top-right button)
 	if lower in ["exit", "quit"]:
@@ -769,22 +848,18 @@ func _on_command_submitted(command: String) -> void:
 		return
 
 	# Cutscene & Level transition commands (Dev/Testing flow to Cutscenes)
-	if lower == "cutscene central" or lower == "cutscene-central":
-		play_central_tower_cutscene()
-		return
-
-	if lower == "level 16" or lower == "level-16":
-		if GameProgressManager.get_selected_level_number() < ACT2_START_LEVEL:
-			GameProgressManager.set_selected_level_number(ACT2_START_LEVEL)
-		play_central_tower_cutscene()
-		return
-
-	if lower == "cutscene ending" or lower == "cutscene-ending" or lower == "ending":
-		play_ending_cutscene()
-		return
-
-	if lower == "cutscene" or lower == "cutscenes":
-		_show_cutscene_help()
+	# เฉพาะ debug build นอกภารกิจ — release ไม่มีคำสั่งเหล่านี้ (ตกไปเป็นคำที่ไม่รู้จักข้างล่าง)
+	if is_dev_command(lower) and accepted:
+		if lower == "cutscene central" or lower == "cutscene-central":
+			play_central_tower_cutscene()
+		elif lower == "level 16" or lower == "level-16":
+			if GameProgressManager.get_selected_level_number() < ACT2_START_LEVEL:
+				GameProgressManager.set_selected_level_number(ACT2_START_LEVEL)
+			play_central_tower_cutscene()
+		elif lower == "cutscene ending" or lower == "cutscene-ending" or lower == "ending":
+			play_ending_cutscene()
+		else:
+			_show_cutscene_help()
 		return
 
 	# Execute via Git sandbox service
@@ -842,6 +917,39 @@ func _on_command_submitted(command: String) -> void:
 	await _refresh_state()
 	await _advance_room(trimmed)
 	_unlock_terminal()
+
+
+## วงร่ายเวทรับบรรทัดนี้ไหม
+## ในภารกิจ: เฉพาะคาถา Git (คำแรกคือ git) กับ help/clear — write/cat/delete/say/files/spells/sandbox-reset/exit ไม่รับ
+## sandbox อิสระ: รับทุกบรรทัดเหมือนเดิม ยกเว้นคำสั่งทดสอบ (DEV_COMMANDS) ที่มีเฉพาะ debug build
+static func mission_command_allowed(line: String, in_mission: bool, is_debug: bool) -> bool:
+	var lower := line.strip_edges().to_lower()
+	if is_dev_command(lower):
+		return is_debug and not in_mission
+	if not in_mission:
+		return true
+	if lower == "help" or lower == "clear":
+		return true
+	var tokens := LevelMission.tokenize(lower)
+	return not tokens.is_empty() and tokens[0] == "git"
+
+
+static func is_dev_command(line: String) -> bool:
+	return DEV_COMMANDS.has(line.strip_edges().to_lower())
+
+
+## ข้อความของ help: ภารกิจบอกแค่วิธีเล่นในห้อง · sandbox บอกคำสั่ง · คำสั่งทดสอบโผล่เฉพาะ debug build
+static func help_text(in_mission: bool, is_debug: bool) -> String:
+	if in_mission:
+		return MISSION_HELP_TEXT
+	var text := """คำสั่ง Git: git --version (หรือ git version), config, init, status, add, commit, log, diff,
+            restore, reset, branch, switch, merge, clone, remote, pull, push
+
+คำสั่ง UI: write <path> <content>, cat <path>, delete <path>, files,
+          sandbox-reset, exit, clear, help"""
+	if is_debug:
+		text += "\n\nคำสั่งทดสอบ (debug build): cutscene <central|ending>, level 16"
+	return text
 
 
 ## คาถาที่ "ไม่สำเร็จ" เพราะมิติปะทะ (merge conflict) — Git จริงเขียนบรรทัด CONFLICT ลง stdout
@@ -1172,11 +1280,7 @@ func _show_cutscene_help() -> void:
 
 
 func _show_help() -> void:
-	_terminal_panel.append_info("""คำสั่ง Git: git --version (หรือ git version), config, init, status, add, commit, log, diff,
-            restore, reset, branch, switch, merge, clone, remote, pull, push
-
-คำสั่ง UI / ทดสอบ: write <path> <content>, cat <path>, delete <path>, files,
-                  sandbox-reset, cutscene <central|ending>, level 16, exit, clear, help""")
+	_terminal_panel.append_info(help_text(_mission != null, OS.is_debug_build()))
 
 
 func _exit_tree() -> void:
