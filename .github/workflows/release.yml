@@ -1,0 +1,133 @@
+name: Release
+
+# export เกมเป็นไฟล์ให้ผู้เล่นดาวน์โหลด (Windows / macOS / Linux) ด้วย preset ใน game/export_presets.cfg
+#  - push tag v* (เช่น v1.0.0): export + แพ็ก zip แล้วสร้าง GitHub Release ของ tag นั้น
+#  - pull_request ที่แก้ workflow นี้หรือ export_presets.cfg และกดรันเอง (workflow_dispatch):
+#    export + แพ็ก + ตรวจขนาด แล้วเก็บไฟล์เป็น artifact เท่านั้น ไม่สร้าง release
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'game/export_presets.cfg'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  # PR ที่ push ซ้ำ: ยกเลิกรอบเก่า / tag: ห้ามยกเลิก (กำลังสร้าง release)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # ต้องตรงกับ GODOT_VERSION ใน ci.yml และ config/features ใน project.godot
+  GODOT_VERSION: 4.7.2
+  GODOT_PROJECT: game
+
+jobs:
+  export:
+    name: Export Windows / macOS / Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Godot (with export templates)
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: false
+          include-templates: true
+
+      - name: Godot version
+        run: godot --version
+
+      # รอบแรกสร้างแคช asset/class_name (อาจมี error จากสคริปต์ที่อ้าง class_name ข้ามกัน) รอบสองต้องผ่าน
+      - name: Import project
+        run: |
+          godot --headless --path "$GODOT_PROJECT" --import || true
+          godot --headless --path "$GODOT_PROJECT" --import
+
+      # ชื่อไฟล์: tag (เช่น v1.0.0) ตอนออก release / dev-<sha> ตอนรันจาก PR หรือกดรันเอง
+      # (GITHUB_REF_NAME ของ PR เป็น "<n>/merge" มี / ใช้เป็นชื่อไฟล์ไม่ได้)
+      - name: Choose version label
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            label="$GITHUB_REF_NAME"
+          else
+            label="dev-${GITHUB_SHA::7}"
+          fi
+          echo "VERSION_LABEL=$label" >> "$GITHUB_ENV"
+          echo "version label: $label"
+
+      # path ปลายทางนับจากโฟลเดอร์ game/ (ตรงกับ export_path ใน export_presets.cfg)
+      # export แบบ release เท่านั้น (ไม่มี debug build ให้ผู้เล่น)
+      - name: Export (release)
+        run: |
+          set -o pipefail
+          mkdir -p build/windows build/macos build/linux dist
+          godot --headless --path "$GODOT_PROJECT" --export-release "Windows Desktop" ../build/windows/Git-Diwaa.exe 2>&1 | tee export-windows.log
+          godot --headless --path "$GODOT_PROJECT" --export-release "macOS" ../build/macos/Git-Diwaa.zip 2>&1 | tee export-macos.log
+          godot --headless --path "$GODOT_PROJECT" --export-release "Linux" ../build/linux/Git-Diwaa.x86_64 2>&1 | tee export-linux.log
+          ls -la build/windows build/macos build/linux
+
+      - name: Package zips
+        run: |
+          set -e
+          test -f build/windows/Git-Diwaa.exe
+          test -f build/macos/Git-Diwaa.zip
+          test -f build/linux/Git-Diwaa.x86_64
+          (cd build/windows && zip -9 -r "../../dist/Git-Diwaa-${VERSION_LABEL}-windows.zip" .)
+          chmod +x build/linux/Git-Diwaa.x86_64
+          (cd build/linux && zip -9 -r "../../dist/Git-Diwaa-${VERSION_LABEL}-linux.zip" .)
+          # Godot แพ็ก Git-Diwaa.app เป็น zip ให้แล้ว (เซ็นแบบ ad-hoc ไม่ได้ notarize)
+          cp build/macos/Git-Diwaa.zip "dist/Git-Diwaa-${VERSION_LABEL}-macos.zip"
+          ls -la dist
+
+      - name: Check every package is larger than 1 MB
+        run: |
+          fail=0
+          for os in windows macos linux; do
+            f="dist/Git-Diwaa-${VERSION_LABEL}-${os}.zip"
+            if [ ! -f "$f" ]; then
+              echo "::error::ไม่พบ $f"
+              fail=1
+              continue
+            fi
+            size=$(stat -c%s "$f")
+            echo "$f: $size bytes"
+            if [ "$size" -le 1048576 ]; then
+              echo "::error file=$f::ไฟล์เล็กกว่า 1 MB ($size bytes) export น่าจะไม่สมบูรณ์"
+              fail=1
+            fi
+          done
+          exit $fail
+
+      - name: Upload packages as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Git-Diwaa-${{ env.VERSION_LABEL }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Publish GitHub Release (tag v* only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+
+      - name: Upload export logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: export-logs
+          path: export-*.log
+          if-no-files-found: ignore
