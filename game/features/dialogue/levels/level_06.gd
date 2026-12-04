@@ -146,7 +146,7 @@ static func get_data() -> Dictionary:
 			2: {
 				"title": "ม้วนประวัติยาวเหยียด",
 				"story": "ประตูชั้นในต้องการรหัสผนึกที่ปรมาจารย์เพิ่งเปลี่ยนก่อนหายไป แต่ม้วนประวัติยาวหลายสิบคืน คลี่ทั้งม้วนฝุ่นโกลาหลจะฟุ้งใส่ — ดูแค่ปลายม้วน",
-				"panels": ["terminal", "files"],
+				"panels": ["terminal"],
 				# ม้วนคาถาใหม่: คลี่ม้วนแค่ปลาย (git log -n)
 				"teaches": ["log_n"],
 				"setup": _long_history(),
@@ -195,7 +195,7 @@ static func get_data() -> Dictionary:
 			3: {
 				"title": "มิติที่ซ่อนอยู่",
 				"story": "ปรมาจารย์ซ่อนรหัสห้องลับไว้ในอีกมิติหนึ่ง — ม้วนประวัติธรรมดาเห็นแค่มิติที่นายยืนอยู่ ต้องวาดแผนที่การจารึกของทุกมิติ",
-				"panels": ["terminal", "files"],
+				"panels": ["terminal"],
 				# ม้วนคาถาใหม่: แผนที่มิติ (git log --graph --all --oneline)
 				"teaches": ["log_graph"],
 				"setup": _hidden_dimension(),

@@ -2324,7 +2324,7 @@ func _t_level_hint_shape() -> void:
 
 	# ตัวอย่างในม้วนคาถาต้องไม่ตรงกับบรรทัดใดในเฉลยชั้น 6–15 ยกเว้นคาถาที่มีรูปเดียว (ตัวอย่าง = รูปคาถาเอง เช่น log --oneline)
 	var normalize := func(command: String) -> String: return " ".join(LevelMission.tokenize(command))
-	var single_form := ["status", "log_graph", "diff", "diff_staged", "diff_head", "merge_abort", "remote", "fetch", "pull", "init", "version"]
+	var single_form := ["status", "log", "log_graph", "diff", "diff_staged", "diff_head", "merge_abort", "remote", "fetch", "pull", "init", "version"]
 	var answers := {}
 	for play in SOLUTIONS:
 		if int(play[0]) >= 6:
@@ -2333,7 +2333,7 @@ func _t_level_hint_shape() -> void:
 	for id in SpellCatalog.SPELLS.keys():
 		var entry: Dictionary = SpellCatalog.SPELLS[id]
 		var example: String = normalize.call(str(entry.get("example", "")))
-		if single_form.has(id) or example == normalize.call(str(entry.get("command", ""))):
+		if single_form.has(id):
 			continue
 		_check(not answers.has(example), "spell '%s' example gives away the answer of %s: %s" % [id, answers.get(example, ""), example])
 	_equal("git branch -d old-rift", str(SpellCatalog.SPELLS["branch_delete"]["example"]))
@@ -2341,8 +2341,28 @@ func _t_level_hint_shape() -> void:
 
 ## ปริศนาของ v1.0 ต้องผ่านด้วยคาถาที่ใช่เท่านั้น (เกณฑ์ข้อ 4) และไม่มีทางลัดที่ข้ามคาถา
 func _t_level_v1_puzzles() -> void:
+	# ชั้น 5 ขั้น 3: ตราที่คลื่นกวาดไปแล้วไม่นับว่าเติมลงหน้าล่าสุด (ตราก่อตัวใหม่แล้วค่อยเติมได้)
+	var lost_seal := await _play_level(5, 3, ["git status", "git status", "git commit --amend --no-edit"])
+	_check(not lost_seal["mission"].is_complete(), "floor 5 step 3: amending after the wave ate the seal does not clear")
+	# ชั้น 5 ขั้น 4: แก้หน้าล่าสุดทับม้วนพิธีมีคำเตือนของมันเอง (กด ↺) ไม่ใช่คำเตือนเรื่องคำจารึกบรรทัดเดียว
+	var ritual := LevelMission.create(5, 4)
+	var amend_warning := ritual.mistake_message("git commit --amend")
+	_check(amend_warning.contains("↺") and not amend_warning.contains("บรรทัดเดียว"), "floor 5 step 4: amend gets its own warning: " + amend_warning)
+	_equal(amend_warning, ritual.mistake_message("git commit --amend --no-edit"))
+	var one_line := ritual.mistake_message("git commit -m \"พิธี\"")
+	_check(one_line.contains("บรรทัดเดียว"), "floor 5 step 4: a one-line inscription is refused: " + one_line)
+	_equal(one_line, ritual.mistake_message("git commit -am \"พิธี\""))
+	_equal("", ritual.mistake_message("git commit"))
+	# §4.4 / §8 ข้อ 4: ชั้น 6 ไม่เปิดผ้าปู (อ่านในห้อง) และชั้น 15 ไม่มีแผงไฟล์
+	for step in [1, 2, 3]:
+		_equal(["terminal"], Array(LevelMission.create(6, step).panels))
+	for step in [1, 2]:
+		_equal(["terminal", "graph"], Array(LevelMission.create(15, step).panels))
+
 	# ชั้น 7: หลัง lumina นามแท้แผ่นใหม่อยู่บนแท่นเท่านั้น — เทียบผ้าปูกับแท่นไม่เห็น ต้องเทียบแท่นกับคัมภีร์
 	_equal(["terminal"], Array(LevelMission.create(7, 1).panels))
+	# นามแท้ยังลอยอยู่ในห้องแต่ถูกผนึก หยิบอ่านไม่ได้ (room key "sealed")
+	_check(Array(LevelMission.create(7, 1).room.get("sealed", [])).has("true-name.txt"), "floor 7: the true name cannot be picked up and read")
 	var floor7 := await _level_world(7, 1)
 	if not floor7.is_empty():
 		await _level_cast(floor7, "git diff")
@@ -2396,7 +2416,14 @@ func _t_level_v1_puzzles() -> void:
 		var inscribed := await _level_cast(floor11, "git commit -m \"กุญแจบน main\"")
 		_check(inscribed.success, "floor 11: the key can be inscribed on main: " + inscribed.output)
 		_check(mission11.is_done("cross") and not mission11.is_done("keep_key"), "floor 11: a key inscribed on main does not count")
+		# เดินกลับเข้ามิติ experiment: กุญแจที่จารึกไว้ที่ main ไม่ได้ตามมา จึงยังไม่นับ
+		await _level_cast(floor11, "git switch experiment")
+		await _level_cast(floor11, "git status")
+		_check(not mission11.is_done("keep_key"), "floor 11: walking back to experiment with the key left on main does not count")
 		floor11["session"].dispose()
+	# ปล่อยให้คลื่นกวาดกุญแจในมิติ experiment แล้วเดินต่อ = ไม่ใช่การจารึก
+	var swept_key := await _play_level(11, 1, ["git switch experiment", "git status", "git status", "git status", "git status", "git switch main", "git switch -c trial"])
+	_check(not swept_key["mission"].is_done("keep_key") and not swept_key["mission"].is_complete(), "floor 11: a key swept away by the wave is not inscribed")
 
 	# ชั้น 12: แกนต้องเป็น ไอน้ำ ตามกฎในคำจารึกแรก และห้ามเหลือเส้นปะทะ · แก้ไฟล์ในแผงผ้าปูเวทแบบแก้ได้อย่างเดียว
 	for step in [1, 2]:
@@ -2422,6 +2449,25 @@ func _t_level_v1_puzzles() -> void:
 		await _level_cast(wrong_core, "git add altar-core.txt")
 		_check(wrong_core["mission"].is_done("judge"), "floor 12: steam follows the rule in the first inscription")
 		wrong_core["session"].dispose()
+	# ทางลัด: วางรอยปะทะขึ้นแท่น แก้ผ้าปูทีหลังโดยไม่วางซ้ำ แล้วจารึก — หน้าที่จารึกยังมีรอยปะทะ จึงยังไม่จบ
+	var shortcut := await _level_world(12, 1)
+	if not shortcut.is_empty():
+		var mission12: LevelMission = shortcut["mission"]
+		await _level_cast(shortcut, "git merge experiment")
+		await _level_cast(shortcut, "git add altar-core.txt")
+		await _level_cast(shortcut, "write altar-core.txt แกนแท่นบูชา: ไอน้ำ")
+		await _level_cast(shortcut, "git commit -m \"หลอม\"")
+		await _level_cast(shortcut, "git status")
+		_check(mission12.is_done("seal") and not mission12.is_done("core_true") and not mission12.is_complete(),
+				"floor 12: a merge inscribed with the markers on the altar does not clear")
+		await _level_cast(shortcut, "git add altar-core.txt")
+		_check(not mission12.is_complete(), "floor 12: the fixed core on the altar is not inscribed yet")
+		await _level_cast(shortcut, "git commit -m \"แกนไอน้ำ\"")
+		_check(mission12.is_done("core_true") and mission12.is_complete(), "floor 12: inscribing the steam core clears the floor")
+		shortcut["session"].dispose()
+	var steam := await _play_level(12, 1, ["git merge experiment", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""])
+	_check(steam["mission"].is_complete() and steam["room"].hearts == 3,
+			"floor 12: the intended merge clears with full hearts (hearts %d)" % steam["room"].hearts)
 
 	# ชั้น 13: สร้างคัมภีร์ว่างก่อนคัดลอก = clone ทับไม่ได้ (ต้องเริ่มขั้นใหม่) และคัมภีร์ว่างไม่รองรับคลื่น
 	_equal(["terminal"], Array(LevelMission.create(13, 1).panels))
@@ -2474,6 +2520,16 @@ func _t_level_v1_puzzles() -> void:
 		floor15["session"].dispose()
 	var unbound := await _play_level(15, 1, ["git remote add origin " + Level15Dialogue.URL, "git push origin main"])
 	_check(not unbound["mission"].is_complete(), "floor 15: a push without binding the path does not clear step 1")
+	# ชั้น 15 ขั้น 2: ปล่อยให้คลื่นกวาดเศษชิ้นที่ 12 ไม่ใช่การจารึก
+	var idle15 := await _play_level(15, 2, ["git status", "git status", "git status", "git status", "git status", "git status"])
+	_check(not idle15["mission"].is_done("inscribe") and not idle15["mission"].is_complete(), "floor 15 step 2: a fragment swept away by the wave is not inscribed")
+	var gone15 := await _level_world(15, 2)
+	if not gone15.is_empty():
+		gone15["session"].files.delete("fragment-12.txt")
+		await _level_cast(gone15, "git status")
+		await _level_cast(gone15, "git status")
+		_check(gone15["mission"].done_count() == 0 and not gone15["mission"].is_complete(), "floor 15 step 2: a deleted fragment is not inscribed")
+		gone15["session"].dispose()
 
 
 

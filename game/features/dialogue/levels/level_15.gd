@@ -54,7 +54,7 @@ static func get_data() -> Dictionary:
 			1: {
 				"title": "ประตูสู่คลังเวทกลาง",
 				"story": "ประตูดูดพลังผู้ที่ยังไม่ส่งคัมภีร์เข้าคลัง — คลังของนายรออยู่ที่ " + URL,
-				"panels": ["terminal", "files", "graph"],
+				"panels": ["terminal", "graph"],
 				# ม้วนคาถาที่แจกตอนเริ่มขั้นนี้ (SpellCatalog)
 				"teaches": ["remote_add", "push"],
 				"remote": REMOTE,
@@ -93,7 +93,7 @@ static func get_data() -> Dictionary:
 			2: {
 				"title": "ส่งระบุปลายทาง",
 				"story": "เศษคัมภีร์ชิ้นที่ 12 ปลิวออกมาจากประตูและยังไม่ถูกจารึก — จารึกมันก่อนคลื่นกวาด แล้วส่งเข้าคลังผ่านสายเชื่อมที่ผูกไว้",
-				"panels": ["terminal", "files", "graph"],
+				"panels": ["terminal", "graph"],
 				# ม้วนคาถาใหม่: ส่งระบุปลายทาง (git push origin main)
 				"teaches": ["push_named"],
 				"remote": REMOTE,
@@ -114,6 +114,8 @@ static func get_data() -> Dictionary:
 						"type": "state",
 						"check": "committed",
 						"paths": ["fragment-12.txt"],
+						# เศษที่คลื่นกวาดหายไปแล้วไม่นับว่าจารึก — ต้องมีถ้อยคำของมันอยู่จริงในห้อง
+						"content": {"fragment-12.txt": {"has": ["ข้ารอเจ้าอยู่ที่คลังเวทกลาง"]}},
 						"world": "เศษคัมภีร์ชิ้นที่ 12 ประทับลงคัมภีร์ของนาย — ประตูหมุนเร็วขึ้น มันรอหน้าใหม่นี้อยู่",
 						"hints": [
 							"เศษชิ้นที่ 12 ยังไร้ตราอยู่บนผ้าปู คลื่นลูกหน้าจะทำให้มันสลาย",

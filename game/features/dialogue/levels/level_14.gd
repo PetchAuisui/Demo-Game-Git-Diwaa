@@ -70,7 +70,7 @@ static func get_data() -> Dictionary:
 				# อันตรายของขั้นนี้คือการเรียกความรู้ก่อนส่อง (forbidden) และการเอ่ยตราผนึกผิด (wrong_say)
 				"room": {"hearts": 3,
 					"forbidden": [
-						{"pattern": "^git\\s+pull\\b", "text": "เรียกความรู้ลงมาโดยไม่ส่องก่อน — ความรู้ปนเปื้อนกัดพลังนาย", "damage": 1}
+						{"pattern": "^git\\s+pull\\b", "text": "ขั้นนี้ยังห้ามเรียกลงมา — ส่องดูตราผนึกก่อน ความรู้ปนเปื้อนกัดพลังนาย", "damage": 1}
 					],
 					"items": ITEMS},
 				"objectives": [
