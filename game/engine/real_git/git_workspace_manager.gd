@@ -95,6 +95,20 @@ func register_remote(sandbox: GitSandbox, runner: GitProcessRunner, remote: Loca
 	return OpResult.success()
 
 
+## ลบโฟลเดอร์ของ attempt ทั้งก้อน (ตอนปิด session) เฉพาะเมื่ออยู่ใต้ workspace root จริง ๆ และไม่ใช่ตัว root เอง
+## path ที่ชี้ออกนอก root, ตัว root หรือ symlink จะไม่ถูกแตะ (sandbox มีแต่ attempt_root จึงส่ง root มาด้วย)
+static func remove_attempt(sandbox: GitSandbox, workspace_root: String) -> void:
+	if sandbox == null or sandbox.attempt_root.strip_edges().is_empty() or workspace_root.strip_edges().is_empty():
+		return
+	var root := FsUtil.full_path(workspace_root)
+	var attempt := FsUtil.full_path(sandbox.attempt_root)
+	if FsUtil.same_path(attempt, root) or not FsUtil.starts_with_path(attempt, root.rstrip("/") + "/"):
+		return
+	if FsUtil.is_symlink(attempt):
+		return
+	FsUtil.delete_recursive(attempt)
+
+
 func ensure_inside_root(path: String) -> OpResult:
 	var full := FsUtil.full_path(path)
 	var root_with_separator := root_path.rstrip("/") + "/"

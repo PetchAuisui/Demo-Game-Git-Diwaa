@@ -945,9 +945,12 @@ func _build_new_pull() -> void:
 			GitHubTheme.FG_MUTED))
 
 	if branches.size() < 2:
+		# โหมดภารกิจ: ไม่บอกสูตรคำสั่ง (เฉลยของชั้น) เหมือนหน้า repo ว่างและเมนู clone
+		var need_branch := "ต้องมีอย่างน้อย 2 branch — " + (MISSION_LINK_TEXT if _mission_mode
+				else "สร้างและ push branch ใหม่ก่อน เช่น git switch -c feature/xxx แล้ว git push -u origin feature/xxx")
 		_content.add_child(GitHubUi.empty_state(GhIcon.BRANCH, "ยังเปรียบเทียบไม่ได้",
 				"repo ยังว่าง — push branch ขึ้นมาก่อนจึงจะเปิด pull request ได้" if branches.is_empty()
-				else "ต้องมีอย่างน้อย 2 branch — สร้างและ push branch ใหม่ก่อน เช่น git switch -c feature/xxx แล้ว git push -u origin feature/xxx"))
+				else need_branch))
 		var back := GitHubUi.btn("Pull requests", func() -> void: go(Page.PULLS), GhButtonKind.DEFAULT, GhIcon.ARROW_LEFT)
 		back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		_content.add_child(back)

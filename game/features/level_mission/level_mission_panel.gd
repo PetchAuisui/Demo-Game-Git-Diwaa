@@ -50,6 +50,8 @@ var _hint_objective_id := ""
 ## ระดับสูงสุดที่ผู้เล่นเคยเปิดในขั้นนี้ (ไม่ลดลงเมื่อซ่อน/เปลี่ยนเป้าหมาย)
 var _max_hint_level_opened := 0
 var _retry_mode := false
+## กดปุ่มลองใหม่ (ตอนแพ้) ไปแล้ว — ดับเบิลคลิก/Enter ซ้ำต้องไม่ส่ง retry_pressed อีกจนกว่าจะแสดงกล่องผลใหม่
+var _retry_sent := false
 
 
 func _init() -> void:
@@ -169,6 +171,8 @@ func show_feedback(text: String, is_error: bool = false) -> void:
 
 func show_complete(message: String, button_text: String) -> void:
 	_retry_mode = false
+	_retry_sent = false
+	_continue_button.disabled = false
 	_complete_label.add_theme_color_override("font_color", DONE_COLOR)
 	_hint_level = 0
 	_complete_label.text = message
@@ -354,6 +358,10 @@ func _build() -> void:
 		_continue_button.add_theme_font_override("font", _font_bold)
 	_continue_button.pressed.connect(func() -> void:
 		if _retry_mode:
+			if _retry_sent:
+				return
+			_retry_sent = true
+			_continue_button.disabled = true
 			retry_pressed.emit()
 		else:
 			continue_pressed.emit())
