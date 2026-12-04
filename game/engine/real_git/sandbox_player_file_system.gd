@@ -160,6 +160,41 @@ func _ensure_no_symbolic_links(path: String) -> OpResult:
 	return OpResult.success()
 
 
+## path ที่แตะ metadata ของ Git: มี segment ใดก็ได้ (ใต้ root ของ repo) ที่ระบบไฟล์อาจพาไปถึง .git
 func _is_git_metadata(path: String) -> bool:
-	var git_path := _root.path_join(".git")
-	return FsUtil.same_path(path, git_path) or FsUtil.starts_with_path(path, git_path + "/")
+	var relative := path
+	if FsUtil.same_path(path, _root):
+		return false
+	if FsUtil.starts_with_path(path, _root_with_separator):
+		relative = path.substr(_root_with_separator.length())
+	for segment in relative.replace("\\", "/").split("/", false):
+		if is_git_metadata_name(segment):
+			return true
+	return false
+
+
+## ชื่อไฟล์/โฟลเดอร์ชั้นเดียวที่ระบบไฟล์อาจตีความเป็น .git: เทียบแบบไม่สนตัวพิมพ์ (APFS/NTFS ไม่แยก)
+## หลังตัด stream ของ NTFS (":…"), อักขระที่ HFS+ มองข้าม และจุด/ช่องว่างท้าย (Windows ตัดทิ้ง)
+## รวมชื่อย่อ 8.3 แบบ git~1 ด้วย
+static func is_git_metadata_name(segment: String) -> bool:
+	var name := ""
+	for character in segment.get_slice(":", 0):
+		if not _is_hfs_ignored(character.unicode_at(0)):
+			name += character
+	while name.ends_with(".") or name.ends_with(" "):
+		name = name.substr(0, name.length() - 1)
+	name = name.to_lower()
+	if name == ".git":
+		return true
+	if not name.begins_with("git~") or name.length() == 4:
+		return false
+	for character in name.substr(4):
+		if not "0123456789".contains(character):
+			return false
+	return true
+
+
+## code point ที่ HFS+ ไม่นับเป็นส่วนของชื่อไฟล์ (".g<U+200C>it" = ".git") ชุดเดียวกับที่ Git เองตรวจ
+static func _is_hfs_ignored(code: int) -> bool:
+	return (code >= 0x200C and code <= 0x200F) or (code >= 0x202A and code <= 0x202E) \
+			or (code >= 0x206A and code <= 0x206F) or code == 0xFEFF
