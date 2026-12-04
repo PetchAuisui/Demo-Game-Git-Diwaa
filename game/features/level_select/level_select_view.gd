@@ -122,8 +122,10 @@ const NAV_COLOR_LOCKED := Color(0.467, 0.459, 0.553, 1.0)     # #77758D Muted la
 const NAV_COLOR_PROGRESS_TEXT := Color(0.85, 0.78, 0.68, 1.0)
 const NAV_PILL_RADIUS := 6
 
-## ด่านที่ยังพัฒนาไม่เสร็จ: ล็อกไว้เสมอแม้ผ่านด่านก่อนหน้าแล้ว (เอา id ออกเมื่อด่านพร้อมเล่น)
-const IN_DEVELOPMENT_STAGE_IDS: Array[int] = [16]
+## ด่านที่ยังพัฒนาไม่เสร็จ: ล็อกไว้เสมอแม้ผ่านด่านก่อนหน้าแล้ว (เอา id ออกเมื่อด่านพร้อมเล่น) — ทั้งภาค 2–3 (16–24)
+const IN_DEVELOPMENT_STAGE_IDS: Array[int] = [16, 17, 18, 19, 20, 21, 22, 23, 24]
+## ข้อความล็อกของการ์ดที่ยังสร้างไม่เสร็จ (ภาค 2–3) แทน "ต้องผ่านด่านก่อนหน้า" ซึ่งทำให้เข้าใจผิดว่าผ่านแล้วจะเล่นได้
+const COMING_SOON_MESSAGE := "เร็ว ๆ นี้ — ภาค 2–3 กำลังสร้าง"
 ## ด่านที่มีเลขมากกว่านี้ถูกล็อกเสมอ ไม่ว่าเซฟจะผ่านด่านไปแล้วหรือไม่ (เปิดครบ Act 1: ด่าน 1–15)
 const MAX_OPEN_STAGE_ID := 15
 
@@ -727,7 +729,7 @@ func _on_act_button_pressed(act_num: int) -> void:
 	var prog := _get_act_progress(act_num)
 	if not prog["is_unlocked"]:
 		_play_sfx(sfx_click)
-		_show_locked_hud_notice("ACT %d ยังถูกผนึก! ต้องผ่านบทก่อนหน้าเพื่อปลดล็อก" % act_num, ICON_LOCK)
+		_show_locked_hud_notice(_act_locked_message(act_num), ICON_CONSTRUCTION if _is_act_in_development(act_num) else ICON_LOCK)
 		return
 
 	_play_sfx(sfx_click)
@@ -1333,8 +1335,28 @@ static func _is_stage_reachable(stg_id: int) -> bool:
 ## ข้อความแจ้งเตือนของด่านที่ยังเข้าเล่นไม่ได้
 static func _locked_message(stg: Dictionary) -> String:
 	if _is_stage_in_development(int(stg["id"])):
-		return "ด่าน %s อยู่ระหว่างพัฒนา เร็วๆ นี้!" % stg["no"]
+		return COMING_SOON_MESSAGE
 	return "แท่นหินด่าน %s ยังถูกผนึก! ต้องผ่านด่านก่อนหน้าเพื่อปลดล็อก" % stg["no"]
+
+
+## ป้ายปุ่มเข้าด่านของการ์ดที่ยังเข้าเล่นไม่ได้: ด่านที่ยังสร้างไม่เสร็จบอก "เร็ว ๆ นี้" ให้ตรงกับข้อความล็อก
+static func _locked_button_text(stg_id: int) -> String:
+	return "เร็ว ๆ นี้" if _is_stage_in_development(stg_id) else "ยังไม่ปลดล็อก"
+
+
+## ภาคที่ด่านแรกยังสร้างไม่เสร็จ (ภาค 2–3 ตอนนี้)
+static func _is_act_in_development(act_num: int) -> bool:
+	for stg in TOWER_STAGES:
+		if int(stg["act"]) == act_num:
+			return _is_stage_in_development(int(stg["id"]))
+	return false
+
+
+## ข้อความแจ้งเตือนเมื่อกดแท็บภาคที่ยังเข้าไม่ได้: ภาคที่ยังสร้างไม่เสร็จบอก "เร็ว ๆ นี้" ไม่ใช่ให้ผ่านบทก่อนหน้า
+static func _act_locked_message(act_num: int) -> String:
+	if _is_act_in_development(act_num):
+		return COMING_SOON_MESSAGE
+	return "ACT %d ยังถูกผนึก! ต้องผ่านบทก่อนหน้าเพื่อปลดล็อก" % act_num
 
 
 func _on_locked_platform_clicked(idx: int) -> void:
@@ -1803,7 +1825,7 @@ func _update_hud_display(stg: Dictionary) -> void:
 			btn_launch.tooltip_text = ""
 		else:
 			btn_launch.disabled = true
-			btn_launch.text = "อยู่ระหว่างพัฒนา" if _is_stage_in_development(stg_id) else "ยังไม่ปลดล็อก"
+			btn_launch.text = _locked_button_text(stg_id)
 			btn_launch.tooltip_text = _locked_message(stg)
 
 
