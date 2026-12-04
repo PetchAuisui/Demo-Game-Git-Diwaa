@@ -69,6 +69,10 @@ var _leave_confirm_message: Label
 
 var _sandbox_service: GitSandboxService
 var _is_initialized := false
+## โลกของขั้นแรกสร้างเสร็จแล้ว (setup + ห้องตั้งต้น) — ก่อนนั้นเริ่มขั้นใหม่ไม่ได้
+var _world_ready := false
+## กำลังเริ่มขั้นนี้ใหม่ (ระหว่างรอ reset/setup) — กันกดซ้ำจนสร้างโลกซ้อนกันสองรอบ
+var _retrying := false
 var _is_leaving := false
 var _level_timer_active := false
 var _level_time_remaining := 0.0
@@ -482,18 +486,29 @@ func _check_room_defeat() -> void:
 func _on_room_retry() -> void:
 	if _mission == null or not _is_initialized or _is_leaving:
 		return
+	if _retrying:
+		# กดซ้ำ (ดับเบิลคลิก / Enter / ↺) ระหว่างที่กำลังสร้างโลกใหม่อยู่ — ไม่ reset ซ้อนอีกรอบ
+		_mission_panel.show_feedback("กำลังเริ่มขั้นนี้ใหม่อยู่แล้ว รอสักครู่…", false)
+		return
+	if not _world_ready:
+		_mission_panel.show_feedback("หอคอยยังสร้างชั้นนี้ไม่เสร็จ รอสักครู่แล้วค่อยเริ่มขั้นนี้ใหม่", true)
+		return
 	if _terminal_panel.is_executing() and not (_room != null and _room.is_failed()):
 		# คาถาก่อนหน้ายังไม่จบ (โลกกำลังเดินจังหวะ) — เริ่มใหม่ตอนนี้ผลของคาถานั้นจะซ้อนเข้ามาในโลกใหม่
 		_mission_panel.show_feedback("รอให้คาถาที่ร่ายอยู่จบก่อน แล้วค่อยเริ่มขั้นนี้ใหม่", true)
 		return
+	_retrying = true
 	_terminal_panel.set_executing(true)
 	_terminal_panel.clear_output()
 	_terminal_panel.append_info("หอคอยสร้างชั้นนี้ขึ้นใหม่...")
 	var result := await _sandbox_service.reset()
 	if _is_leaving or not is_inside_tree():
+		_retrying = false
 		return
 	if not result.ok:
 		_terminal_panel.append_error("เริ่มใหม่ไม่สำเร็จ: " + result.message)
+		_retrying = false
+		_check_room_defeat() # ยังแพ้อยู่: แสดงปุ่มลองใหม่ให้กดได้อีกครั้ง
 		_unlock_terminal()
 		return
 	_mission = _create_mission(_mission.level_number, _mission.step)
@@ -503,6 +518,9 @@ func _on_room_retry() -> void:
 	_setup_room()
 	await _apply_mission_setup()
 	await _start_room()
+	_retrying = false
+	if _is_leaving or not is_inside_tree():
+		return
 	_level_timer_active = _mission.time_limit > 0.0 and _level_time_remaining > 0.0
 	_terminal_panel.set_executing(false)
 	await _refresh_state()
@@ -727,6 +745,7 @@ func _initialize_sandbox() -> void:
 	await _start_room()
 	if _is_leaving or not is_inside_tree():
 		return
+	_world_ready = true
 	_show_new_spells()
 	_terminal_panel.append_info("พร้อมใช้งาน — พิมพ์ help หรือเริ่มด้วย git --version\n")
 
@@ -1125,7 +1144,18 @@ func _on_open_file_requested(file_path: String) -> void:
 	_files_panel.set_busy(false)
 
 
+## ระหว่างเริ่มขั้นนี้ใหม่ แผงผ้าปูเวทเขียนลงพื้นที่ทำงานไม่ได้ (โลกกำลังถูกสร้างใหม่ ของที่เขียนจะปนกับ setup)
+## การแก้ในหน้าแก้อักขระยังค้างอยู่ (ยังไม่บันทึก) กดบันทึกใหม่ได้เมื่อโลกพร้อม
+func _files_blocked_by_retry() -> bool:
+	if not _retrying:
+		return false
+	_files_panel.show_feedback("หอคอยกำลังสร้างชั้นนี้ใหม่ — รอให้เสร็จก่อนแล้วค่อยบันทึก", true)
+	return true
+
+
 func _on_save_file_requested(file_path: String, content: String) -> void:
+	if _files_blocked_by_retry():
+		return
 	_files_panel.set_busy(true)
 	var result := await _sandbox_service.write_file(file_path, content)
 	if result.ok:
@@ -1140,6 +1170,8 @@ func _on_save_file_requested(file_path: String, content: String) -> void:
 
 
 func _on_create_file_requested(file_path: String, content: String) -> void:
+	if _files_blocked_by_retry():
+		return
 	_files_panel.set_busy(true)
 	var failure := ""
 	var existing := _sandbox_service.read_file(file_path)
@@ -1161,6 +1193,8 @@ func _on_create_file_requested(file_path: String, content: String) -> void:
 
 
 func _on_create_folder_requested(folder_path: String) -> void:
+	if _files_blocked_by_retry():
+		return
 	_files_panel.set_busy(true)
 	var result := _sandbox_service.create_directory(folder_path)
 	if result.ok:
@@ -1186,6 +1220,8 @@ func _on_move_entry_requested(source_path: String, destination_path: String) -> 
 
 ## เปลี่ยนชื่อ/ย้ายไฟล์หรือโฟลเดอร์ (ใช้ rename_entry ของ service เหมือนกัน ต่างกันแค่ข้อความ)
 func _relocate_entry(source_path: String, destination_path: String, verb: String, success_feedback: String) -> void:
+	if _files_blocked_by_retry():
+		return
 	_files_panel.set_busy(true)
 	var result := _sandbox_service.rename_entry(source_path, destination_path)
 	if result.ok:
@@ -1199,6 +1235,8 @@ func _relocate_entry(source_path: String, destination_path: String, verb: String
 
 
 func _on_delete_entry_requested(entry_path: String, is_directory: bool) -> void:
+	if _files_blocked_by_retry():
+		return
 	_files_panel.set_busy(true)
 	var result := _sandbox_service.delete_entry(entry_path, is_directory)
 	var failure := ""

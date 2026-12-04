@@ -1744,6 +1744,52 @@ func _t_mission_terminal_git_only() -> void:
 	_check(not panel.is_restart_available(), "no restart once the step is cleared")
 	panel.queue_free()
 
+	# เริ่มขั้นใหม่ซ้อนกันไม่ได้: ปุ่มลองใหม่ตอนแพ้ส่งสัญญาณครั้งเดียว และระหว่างที่ reset ค้างอยู่ การเรียกซ้ำไม่ reset อีก
+	var step := LevelMission.new()
+	step.objectives.append({"id": "look", "type": "command", "commands": ["git status"], "text": "ส่อง"})
+	var lost := LevelMissionPanel.new()
+	root.add_child(lost)
+	lost.setup(step)
+	var fired := {"retry": 0}
+	lost.retry_pressed.connect(func() -> void: fired["retry"] += 1)
+	lost.show_failed("แพ้")
+	lost._continue_button.pressed.emit()
+	lost._continue_button.pressed.emit()
+	_equal(1, fired["retry"])
+	lost.show_failed("แพ้อีกครั้ง")
+	lost._continue_button.pressed.emit()
+	_equal(2, fired["retry"])
+
+	var slow := _SlowResetService.new()
+	var terminal := (load("res://features/sandbox/terminal_panel.tscn") as PackedScene).instantiate() as TerminalPanel
+	root.add_child(terminal)
+	var view := SandboxGameView.new()
+	view.set_sandbox_service(slow)
+	view._terminal_panel = terminal
+	view._mission_panel = lost
+	view._mission = step
+	view._is_initialized = true
+	view._on_room_retry()
+	_equal(0, slow.resets) # โลกแรกยังสร้างไม่เสร็จ — ↺ ยังกดไม่ได้
+	view._world_ready = true
+	# แพ้อยู่ (หัวใจหมด): ช่องพิมพ์ล็อกแต่ยังลองใหม่ได้ — เคสที่กดซ้ำแล้วเคย reset ซ้อนสองรอบ
+	view._room = RoomGame.from_config({"hearts": 1})
+	view._room.hearts = 0
+	terminal.set_executing(true)
+	view._on_room_retry() # ค้างอยู่ใน reset
+	view._on_room_retry() # ดับเบิลคลิก/Enter ระหว่างนั้น
+	_equal(1, slow.resets)
+	_check(view._retrying, "the first restart is still running")
+	slow.released.emit()
+	_check(not view._retrying, "the restart flag clears on every exit")
+	view._on_room_retry()
+	_equal(2, slow.resets)
+	slow.released.emit()
+	_check(not view._retrying, "the restart flag clears again")
+	view.free()
+	terminal.queue_free()
+	lost.queue_free()
+
 	# แผงผ้าปูเวท edit_only: เหลือเปิด/แก้/บันทึก
 	var files := (load("res://features/sandbox/files_panel.tscn") as PackedScene).instantiate() as FilesPanel
 	root.add_child(files)
@@ -1756,6 +1802,17 @@ func _t_mission_terminal_git_only() -> void:
 	for button in ["%NewFileButton", "%RenameButton", "%DeleteButton"]:
 		_check((files.get_node(button) as Control).visible, "full mode shows %s again" % button)
 	files.queue_free()
+
+
+## service ปลอมที่ reset ค้างจนกว่าเทสต์จะปล่อย (จำลองการสร้างโลกใหม่ที่ใช้เวลาหลายเฟรม)
+class _SlowResetService extends GitSandboxService:
+	signal released
+	var resets := 0
+
+	func reset() -> OpResult:
+		resets += 1
+		await released
+		return OpResult.failure("released by the test")
 
 
 func _t_act1_closure() -> void:
