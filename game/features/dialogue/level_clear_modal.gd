@@ -3,6 +3,8 @@ extends Control
 ## หน้าต่างสรุปผลเมื่อผ่านด่าน (Level Clear / Success Modal)
 ## แสดงโครงสร้างหน้าต่าง Success พร้อมผลดาว สรุปคะแนน คีย์เวิร์ดประจำด่าน
 ## และปุ่มควบคุม 3 ปุ่ม: "เล่นอีกครั้ง", "กลับไปหน้าเลือกด่าน", "ด่านต่อไป"
+## ยกเว้นด่านสุดท้ายของภาค 1 (ชั้น 15): หัวหน้าต่าง "จบภาค 1" + แผงปิดภาค และเหลือ 2 ปุ่ม
+## "เล่นอีกครั้ง" กับ "กลับหน้าเลือกด่าน" (ปุ่มถัดไปใช้ไอคอนหน้าเลือกด่าน ส่วนปุ่มกลับไปหน้าเลือกด่านเดิมถูกซ่อน)
 
 @onready var btn_replay: Button = $WindowPanel/VBoxMain/Margin/VBox/HBoxButtons/BtnReplay
 @onready var btn_level_select: Button = $WindowPanel/VBoxMain/Margin/VBox/HBoxButtons/BtnLevelSelect
@@ -17,6 +19,11 @@ const FRAME_H := 320
 const COLS := 8
 const TOTAL_FRAMES := 31
 const FRAME_DURATION := 0.09 # ~11 fps matching original Animated Star GIF (100ms)
+
+## ด่านสุดท้ายของภาค 1: ผ่านแล้วแสดงแผงปิดภาค และปุ่มถัดไปพากลับหน้าเลือกด่าน (ภาค 2 ยังไม่เปิด)
+const ACT1_FINAL_LEVEL := 15
+const ACT_CLOSURE_BUTTON_TEXT := "กลับหน้าเลือกด่าน"
+const ACT_CLOSURE_WINDOW_TITLE := "จบภาค 1"
 
 var _anim_gold_stars: Array[TextureRect] = []
 var _anim_frame: int = 0
@@ -52,7 +59,6 @@ func _process(delta: float) -> void:
 @onready var score_current_label: Label = $WindowPanel/VBoxMain/Margin/VBox/ScorePanel/VBoxScore/Row1/Value
 @onready var score_prev_label: Label = $WindowPanel/VBoxMain/Margin/VBox/ScorePanel/VBoxScore/Row2/Value
 @onready var score_diff_label: Label = $WindowPanel/VBoxMain/Margin/VBox/ScorePanel/VBoxScore/Row3/Value
-@onready var reward_label: Label = $WindowPanel/VBoxMain/Margin/VBox/ScorePanel/VBoxScore/Row4/Value
 
 @onready var keyword_header_label: Label = $WindowPanel/VBoxMain/Margin/VBox/KeywordPanel/VBoxKW/HeaderHBox/Header
 @onready var keyword_body_label: Control = $WindowPanel/VBoxMain/Margin/VBox/KeywordPanel/VBoxKW/Body
@@ -169,8 +175,74 @@ func _apply_level_info() -> void:
 		score_prev_label.text = str(prev_score)
 	if score_diff_label:
 		score_diff_label.text = "+%d" % score_diff
-	if reward_label:
-		reward_label.text = "%d เหรียญ" % (earned_stars * 5)
+
+	_apply_act_closure()
+
+
+## ข้อความปิดภาค 1 (บรรทัดหัวแผง + บรรทัดเศษคัมภีร์และภาคถัดไป) คืน "" ถ้าไม่ใช่ด่านสุดท้ายของภาค 1
+static func act_closure_text(level_id: int) -> String:
+	if level_id != ACT1_FINAL_LEVEL:
+		return ""
+	return "จบภาค 1 — หอคอยเวทมนตร์\nเศษคัมภีร์ %d/%d · ภาค 2 คลังเวทกลาง เร็ว ๆ นี้" % [
+			FragmentLedger.collected_before(level_id + 1), FragmentLedger.TOTAL]
+
+
+## ผ่านด่านสุดท้ายของภาค 1: หัวหน้าต่าง "จบภาค 1" แผงปิดภาคเหนือแถวปุ่ม และเหลือปุ่มกลับหน้าเลือกด่านปุ่มเดียว
+## (ปุ่มถัดไปเปลี่ยนป้ายและไอคอนเป็นหน้าเลือกด่าน ส่วนปุ่มกลับไปหน้าเลือกด่านเดิมถูกซ่อน ไม่ให้มีสองปุ่มที่ทำอย่างเดียวกัน)
+func _apply_act_closure() -> void:
+	var text := act_closure_text(level_number)
+	if text.is_empty() or btn_next_level == null:
+		return
+	var window_title := get_node_or_null("WindowPanel/VBoxMain/TitleBar/TitleLabel") as Label
+	if window_title:
+		window_title.text = ACT_CLOSURE_WINDOW_TITLE
+	var next_label := btn_next_level.get_node_or_null("VBoxContent/Label") as Label
+	if next_label:
+		next_label.text = ACT_CLOSURE_BUTTON_TEXT
+	if btn_level_select:
+		var select_icon := btn_level_select.get_node_or_null("VBoxContent/Icon") as TextureRect
+		var next_icon := btn_next_level.get_node_or_null("VBoxContent/Icon") as TextureRect
+		if select_icon and next_icon:
+			next_icon.texture = select_icon.texture
+		btn_level_select.visible = false
+	var buttons := btn_next_level.get_parent()
+	var column := buttons.get_parent() if buttons else null
+	if column == null or column.has_node("ActClosurePanel"):
+		return
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("2b2140") # ม่วงหอคอย ให้แผงปิดภาคเด่นจากกระดาษสีอ่อนของหน้าต่าง
+	style.border_color = Color("c9962e")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 18.0
+	style.content_margin_right = 18.0
+	style.content_margin_top = 10.0
+	style.content_margin_bottom = 12.0
+	var panel := PanelContainer.new()
+	panel.name = "ActClosurePanel"
+	panel.add_theme_stylebox_override("panel", style)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	panel.add_child(box)
+	var lines := text.split("\n")
+	var font: Font = level_title_label.get_theme_font("font") if level_title_label else null
+	for i in range(lines.size()):
+		var line := Label.new()
+		line.name = "Title" if i == 0 else "Body"
+		line.text = lines[i]
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.add_theme_color_override("font_color", Color("f2cf72") if i == 0 else Color("eee4cf"))
+		if font != null:
+			line.add_theme_font_override("font", font)
+		line.add_theme_font_size_override("font_size", 26 if i == 0 else 19)
+		box.add_child(line)
+	column.add_child(panel)
+	column.move_child(panel, buttons.get_index())
+	panel.modulate.a = 0.0
+	var tw := panel.create_tween()
+	tw.tween_interval(0.7)
+	tw.tween_property(panel, "modulate:a", 1.0, 0.4)
 
 func _on_replay_pressed() -> void:
 	var target = replay_scene_path
