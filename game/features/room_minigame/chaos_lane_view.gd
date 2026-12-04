@@ -6,8 +6,10 @@ extends Control
 ##     ไม่มีอะไรให้ทำร้าย ภูตจะง่วงซึม — ผู้เล่นเห็นทันทีว่าทำถูกแล้ว
 ##   • มิติผี (branch ที่ต้องลบ) ลอยวนเป็นผี · คลังเวท (sync_required) เป็นประตูทองที่หม่นลงเมื่อไม่ตรงกัน
 ##   • เวลยืนเฝ้าคัมภีร์ทางขวา สะดุ้งเมื่อโดนพลังกระแทก
-##   • ห้องประตูมิติ (ด่าน git init — RoomGame.portal): ประตูวนสีม่วงทางซ้ายคือประตูมิติที่ยังหลับ ไม่มีภูตออกมา
+##   • ห้องประตูมิติ (ด่าน git init — RoomGame.portal): ประตูวนสีม่วงทางซ้ายคือประตูมิติที่ยังหลับ
 ##     git init ปลุกประตูเป็นสีทองของมิติ main คัมภีร์ลอยออกมาลงแท่น แล้วเวลเดินเข้าประตูไป (open_gate / walk_into_gate)
+##     ห้องประตูที่มีคลื่นด้วย (portal + wave_every): ภูตคลานออกจากประตูที่หลับจนกว่าคัมภีร์จะถือกำเนิด
+##   • ห้องซ่อนมิติ (RoomGame.hidden_dimensions): ป้ายรอยแยกเป็น "?" และมิติผีบอกแค่จำนวน จนกว่าผู้เล่นจะสำรวจมิติ
 ## เป็นภาพสะท้อนของ RoomGame อย่างเดียว ไม่มีผลต่อกฎ — ลำดับการวาดตามลำดับ node (ไม่ใช้ z_index)
 
 const VEL_TEXTURE := "res://assets/cutscene/characters/vel/vel_Hblue_Sredyellow_idle.png"
@@ -39,7 +41,10 @@ var _shown_progress := 0.0
 var _threat := 0
 var _has_waves := false
 var _sync_text := ""
-var _bare := false            # ยังไม่มีคัมภีร์ (needs_tome) — เวลไม่มีอะไรคุ้มกัน
+var _bare := false            # คัมภีร์ยังไม่ผ่าน needs_tome (ไม่มีคัมภีร์ / "pages" แต่คัมภีร์ยังว่าง) — เวลไม่มีอะไรคุ้มกัน
+var _empty_tome := false      # มีคัมภีร์แล้วแต่ยังไม่มีหน้า (needs_tome "pages")
+var _needs_pages := false     # ห้องนี้ต้องการหน้าในคัมภีร์ (needs_tome "pages") — คัมภีร์เปล่าจาก git init ไม่เผาภูต
+var _dimensions_hidden := false # ห้องซ่อนมิติที่ยังไม่ถูกสำรวจ — ป้ายรอยแยกเป็น "?"
 var _caption := ""
 var _hidden := false          # ห้องมืด (blind) ยังไม่ได้หยั่งสถานะ — ไม่บอกว่าอะไรปลอดภัย
 var _time := 0.0
@@ -62,7 +67,7 @@ var _holy := 0.0              # แสงของคัมภีร์ที่
 var _hold := 0.0              # ช่วงที่ภูตยังไม่หายไปเอง (รอแสงคัมภีร์มาเผา) — วินาที
 var _deferred: Array = []     # [game, described] ที่มาระหว่างรอแสงเผา — ใช้เมื่อแสงกวาดจบ
 var _calm := 0.0              # ประตูโกลาหลสงบลง (หดและหม่น) เมื่อไม่มีอะไรให้ทำลาย — 0..1
-var _portal_room := false     # ห้องประตูมิติที่ไม่มีคลื่น (ด่าน git init) — ลานไม่มีภัย
+var _portal_room := false     # ห้องประตูมิติ (ด่าน git init) — ไม่มีคลื่น = ลานไม่มีภัย · มีคลื่น = ภูตออกจากประตูที่หลับ
 var _portal_opened := false   # คัมภีร์ข้ามมาจากประตูมิติแล้ว
 ## ประตูมิติที่ตื่นแล้ว: ประตูวนสีทอง (มิติ main) ซ้อนบนประตูม่วงเดิม แล้วค่อย ๆ แทนที่
 var _gold_gate: PixelFx
@@ -137,7 +142,8 @@ func update_lane(game: RoomGame, described: Array[Dictionary]) -> void:
 		_deferred = [game, described]
 		return
 	_has_waves = game.has_waves()
-	_portal_room = game.portal and not _has_waves
+	# ห้องประตูมิติวาดร่วมกับคลื่นและภูตได้ (portal + wave_every): ภูตคลานออกจากประตูที่ยังหลับ
+	_portal_room = game.portal
 	_portal_opened = game.has_tome
 	if _portal_room:
 		_gate_dimension = game.current_branch if not game.current_branch.is_empty() else "main"
@@ -149,7 +155,11 @@ func update_lane(game: RoomGame, described: Array[Dictionary]) -> void:
 	# ห้องมืด: ไม่รู้ว่าอะไรเสี่ยง จึงแสดงภูตหนึ่งตัวที่ตื่นอยู่เสมอ (ไม่หลอกว่าปลอดภัย)
 	_threat = 1 if _hidden else game.threat_count(described)
 	_sync_text = game.sync_text
-	_bare = game.needs_tome and not game.has_tome
+	# นิยามเดียวกับกฎคลื่นของ RoomGame: "pages" + คัมภีร์ว่างจาก git init = ยังไม่มีคัมภีร์รองรับ
+	_bare = game.needs_tome and not game.tome_ready
+	_empty_tome = _bare and game.has_tome
+	_needs_pages = game.tome_needs_pages
+	_dimensions_hidden = not game.dimensions_revealed
 	if _has_waves:
 		var left := game.turns_until_wave()
 		_progress = clampf(float(game.wave_every - left) / maxf(1.0, float(game.wave_every - 1)), 0.0, 1.0)
@@ -170,9 +180,14 @@ func _make_caption(game: RoomGame) -> String:
 			return "เวลก้าวเข้าสู่มิติ %s แล้ว" % _gate_dimension
 		if _portal_opened:
 			return "ประตูมิติ %s ตื่นแล้ว — ทางเข้ามิติแรกเปิดออก" % _gate_dimension
-		return "ประตูมิติยังหลับ — ไม่มีอะไรไล่ล่า ร่ายคาถาได้ตามใจ"
+		if _bare and _has_waves:
+			return "ประตูมิติหลับ คลื่นโกลาหลซัดเข้ามาเพราะห้องนี้ยังไม่มีคัมภีร์"
+		if not _has_waves:
+			return "ประตูมิติยังหลับ — ไม่มีอะไรไล่ล่า ร่ายคาถาได้ตามใจ"
 	if not game.active_phantoms.is_empty():
-		return "มิติผี %s ดูดพลังทุกคลื่น" % ", ".join(game.active_phantoms)
+		return game.phantom_caption() # ห้องซ่อนมิติบอกแค่จำนวน ไม่บอกชื่อ
+	if _empty_tome:
+		return "คัมภีร์ยังว่างเปล่า ไม่มีหน้ารองรับ — คลื่นจะซัดใส่เวลตรง ๆ"
 	if _bare:
 		return "ยังไม่มีคัมภีร์ — คลื่นจะซัดใส่เวลตรง ๆ"
 	if not _sync_text.is_empty():
@@ -243,12 +258,33 @@ func _sync_rifts(game: RoomGame) -> void:
 		var rift := PixelFx.spawn(_back, "chaos_portal", Vector2.ZERO, _unit() * 0.3, randf() * 2.0)
 		if rift == null:
 			continue
-		rift.modulate = RoomView.dimension_color(name).lightened(0.2)
 		_rifts[name] = rift
 		if not first:
 			rift.scale = Vector2(0.0, rift.scale.y)
 			rift.create_tween().tween_property(rift, "scale:x", _unit() * 0.3, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# ห้องซ่อนมิติ: รอยแยกทุกอันสีเดียวกัน (สีไม่บอกว่าเป็นมิติไหน) จนกว่าจะสำรวจ แล้วเปลี่ยนเป็นสีของมิติ
+	for branch in _rifts:
+		var rift: PixelFx = _rifts[branch]
+		rift.modulate = RoomView.dimension_color(_rift_label(str(branch))).lightened(0.2)
 	_rift_names = wanted
+
+
+## ป้ายชื่อของรอยแยก: ชื่อมิติ หรือ "?" ระหว่างที่ห้องยังซ่อนมิติ (RoomGame.hidden_dimensions)
+func _rift_label(branch: String) -> String:
+	return "?" if _dimensions_hidden else branch
+
+
+## ป้ายที่วาดข้างรอยแยกทุกอันตอนนี้ (ตามลำดับรอยแยก)
+func rift_labels() -> Array[String]:
+	var labels: Array[String] = []
+	for branch in _rifts:
+		labels.append(_rift_label(str(branch)))
+	return labels
+
+
+## คำบรรยายบนลานตอนนี้
+func caption() -> String:
+	return _caption
 
 
 func rift_point(name: String) -> Vector2:
@@ -411,6 +447,16 @@ func vel_hand() -> Vector2:
 ## ห้องนี้มีประตูมิติให้คาถาถือกำเนิดปลุกหรือไม่ (ด่าน git init)
 func is_portal_room() -> bool:
 	return visible and _portal_room and _portal != null
+
+
+## ลานนี้มีคลื่นและภูตหรือไม่ (ให้ฉากคาถารู้ว่ามีภูตให้แสงคัมภีร์เผา)
+func has_waves() -> bool:
+	return visible and _has_waves
+
+
+## ห้องที่คัมภีร์ต้องมีหน้า (needs_tome "pages"): คัมภีร์เปล่าจาก git init ยังรองรับคลื่นไม่ได้ จึงไม่มีแสงเผาภูต
+func needs_pages() -> bool:
+	return _needs_pages
 
 
 ## กลางวงประตูมิติ (พิกัดของลาน) — เป้าของประกายคาถา จุดเริ่มแสงปลุกห้อง และจุดที่คัมภีร์ลอยออกมา
@@ -678,8 +724,8 @@ func _draw() -> void:
 		_draw_door()
 	for name in _rifts:
 		var rift: PixelFx = _rifts[name]
-		var label := str(name)
-		# ชื่อมิติอยู่ข้างรอยแยก (ด้านบนของลานเป็นที่ของคำบรรยาย)
+		var label := _rift_label(str(name))
+		# ชื่อมิติอยู่ข้างรอยแยก (ด้านบนของลานเป็นที่ของคำบรรยาย) — ห้องซ่อนมิติวาดเป็น "?"
 		var p := rift.position + Vector2(10.0 * u, -12.0 * u)
 		draw_string_outline(_font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.85))
 		draw_string(_font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, RoomView.dimension_color(label))
@@ -697,7 +743,7 @@ func _draw() -> void:
 		_draw_alarm(u)
 	if not _caption.is_empty():
 		var color := Color("c9b6ff") if _hidden else (Color("ffb3c4") if _threat > 0 else Color("9fe8b8"))
-		if _portal_room:
+		if _portal_room and (_portal_opened or not _has_waves):
 			color = RoomView.dimension_color("main").lightened(0.2) if _portal_opened else Color("c9b6ff")
 		var width := size.x * 0.8
 		draw_string_outline(_font, Vector2(size.x * 0.1, 18), _caption, HORIZONTAL_ALIGNMENT_CENTER, width, 14, 4, Color(0, 0, 0, 0.85))

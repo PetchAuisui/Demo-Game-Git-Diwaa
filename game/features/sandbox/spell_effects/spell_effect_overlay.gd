@@ -27,6 +27,7 @@ const COLORS := {
 	SpellEffectDetector.Kind.DIMENSION_CLASH: Color("ff6b6b"),
 	SpellEffectDetector.Kind.PORTAL_SEND: Color("6fe3ff"),
 	SpellEffectDetector.Kind.PORTAL_RECEIVE: Color("6fffc2"),
+	SpellEffectDetector.Kind.PORTAL_PEEK: Color("f3dc9a"),   # ส่องคลัง: สีหน้ากระดาษที่รออยู่ที่ประตู (ต่างจากรับความรู้)
 	SpellEffectDetector.Kind.FIZZLE: Color("ff5f5f"),
 }
 

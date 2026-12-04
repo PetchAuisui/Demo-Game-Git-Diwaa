@@ -79,6 +79,8 @@ func _run() -> void:
 	await _test("room: altar shield, cursed inscriptions, restore and phantom dimensions", _t_room_rules)
 	await _test("room v2: tome needed, cursed altar, essential scrolls and exclusion checks", _t_room_rules_v2)
 	await _test("room: waves never corrupt clue notes, and cursed text stays readable", _t_room_notes_safe)
+	await _test("room v1: needs_tome pages, hidden dimensions and a portal room with waves", _t_room_v1_rules)
+	await _test("spell effects: fetch peeks at the vault, pull pours the page into the tome", _t_spell_effect_fetch_peek)
 	await _test("status labels: room tags and Miura's translation match git status", _t_status_labels)
 	await _test("fragment ledger: 20 fragments, every existing level awards its own scroll fragment", _t_fragment_ledger)
 	await _test("terminal: a merge conflict is a dimension clash, other failures are not", _t_dimension_clash)
@@ -1799,6 +1801,190 @@ func _t_attempt_cleanup() -> void:
 	_check(not FsUtil.dir_exists(second.info.repository_path.get_base_dir()), "the second attempt is removed too")
 	FsUtil.delete_recursive(outside)
 	FsUtil.delete_recursive(twin)
+
+
+## R4: กติกาห้องสำหรับ v1.0 — needs_tome "pages", hidden_dimensions และห้องประตูมิติที่มีคลื่น
+func _t_room_v1_rules() -> void:
+	_check(not RoomGame.from_config({"wave_every": 1}).needs_tome, "no needs_tome key = no tome rule")
+	_check(RoomGame.from_config({"phantoms": ["phantom"]}).dimensions_revealed, "no hidden_dimensions key = names shown")
+
+	# needs_tome: true (เดิม) คัมภีร์ว่างก็รองรับคลื่นได้ · "pages" ต้องมีหน้าในคัมภีร์ก่อน
+	var session := await _fresh_session("room-v1-tome")
+	if not _check(session != null, "session should start"):
+		return
+	await session.execute("git config --global user.name \"Vel\"")
+	await session.execute("git config --global user.email \"vel@magic-tower.local\"")
+	var tome := RoomGame.from_config({"hearts": 5, "wave_every": 1, "needs_tome": true})
+	var pages := RoomGame.from_config({"hearts": 5, "wave_every": 1, "needs_tome": "pages"})
+	_check(tome.needs_tome and not tome.tome_needs_pages, "needs_tome true keeps the old rule")
+	_check(pages.needs_tome and pages.tome_needs_pages, "needs_tome \"pages\" is parsed")
+	await _room_turn(session, tome, "git status", false)
+	await _room_turn(session, pages, "git status", false)
+	_equal(4, tome.hearts) # ยังไม่มีคัมภีร์
+	_equal(4, pages.hearts)
+
+	await _run_git("git init", session)
+	await _room_turn(session, tome, "git status")
+	await _room_turn(session, pages, "git status", false)
+	_equal(4, tome.hearts) # true: คัมภีร์ว่างจาก init รองรับคลื่นได้ (พฤติกรรมเดิม)
+	_equal(3, pages.hearts) # "pages": คัมภีร์ว่างจาก init = ยังไม่มีคัมภีร์ คลื่นยังทำร้าย
+	var lane := ChaosLaneView.new()
+	root.add_child(lane)
+	var described := pages.describe(await session.inspect(), [])
+	_check(pages.has_tome and not pages.tome_ready, "an empty tome from init is not ready for \"pages\"")
+	_equal(1, pages.threat_count(described))
+	lane.update_lane(pages, described)
+	_check(lane._bare, "the lane shows Vel unprotected while the tome is empty")
+	_contains(lane.caption(), "ว่างเปล่า")
+
+	await _commit_file(session, "page.txt", "หน้าแรก\n", "หน้าแรก")
+	await _room_turn(session, pages, "git status")
+	_equal(3, pages.hearts) # มีหน้าแรกแล้ว คลื่นไม่ทำร้าย
+	described = pages.describe(await session.inspect(), ["page.txt"])
+	_check(pages.tome_ready, "a tome with a page is ready")
+	_equal(0, pages.threat_count(described))
+	lane.update_lane(pages, described)
+	_check(not lane._bare, "the lane stops warning once the tome has a page")
+	lane.queue_free()
+	session.dispose()
+
+	# hidden_dimensions: ไม่มีชื่อมิติในห้องจนกว่าจะสำรวจมิติเอง
+	var dims := await _fresh_session("room-v1-dims")
+	if not _check(dims != null, "session should start"):
+		return
+	await dims.execute("git config --global user.name \"Vel\"")
+	await dims.execute("git config --global user.email \"vel@magic-tower.local\"")
+	await _run_git("git init", dims)
+	await _commit_file(dims, "page.txt", "หน้าแรก\n", "หน้าแรก")
+	for branch in ["phantom", "hollow", "lantern"]:
+		await _run_git("git branch " + branch, dims)
+	var room := RoomGame.from_config({"hearts": 9, "wave_every": 1, "phantoms": ["phantom", "hollow"], "hidden_dimensions": true})
+	_check(room.hidden_dimensions and not room.dimensions_revealed, "hidden_dimensions starts hidden")
+	var dim_lane := ChaosLaneView.new()
+	root.add_child(dim_lane)
+	var wave := await _room_turn(dims, room, "git status")
+	_equal(7, room.hearts) # มิติผีสองตนยังดูดพลังแม้ไม่รู้ชื่อ
+	described = room.describe(await dims.inspect(), ["page.txt"])
+	dim_lane.update_lane(room, described)
+	var shown := "%s | %s | %s | %s" % [dim_lane.caption(), " ".join(dim_lane.rift_labels()), JSON.stringify(described),
+			" ".join(PackedStringArray(wave["events"].map(func(e: Dictionary) -> String: return str(e.get("text", "")))))]
+	for branch in ["phantom", "hollow", "lantern"]:
+		_check(not shown.contains(branch), "hidden room names '%s' before the player explores: %s" % [branch, shown])
+	_equal("มิติผี 2 ตนดูดพลัง…", dim_lane.caption())
+	_equal(3, dim_lane.rift_labels().size())
+	_check(dim_lane.rift_labels().all(func(label: String) -> bool: return label == "?"), "rift labels are '?' while hidden")
+
+	await _room_turn(dims, room, "git branch experiment") # สร้างมิติใหม่ไม่ใช่การสำรวจ
+	await _room_turn(dims, room, "git log --oneline")
+	_check(not room.dimensions_revealed, "only exploring every dimension reveals them")
+	await _room_turn(dims, room, "git branch")
+	_check(room.dimensions_revealed, "git branch reveals the dimensions")
+	described = room.describe(await dims.inspect(), ["page.txt"])
+	dim_lane.update_lane(room, described)
+	_contains(dim_lane.caption(), "phantom")
+	_contains(dim_lane.caption(), "hollow")
+	_check(dim_lane.rift_labels().has("lantern") and not dim_lane.rift_labels().has("?"), "names shown after exploring: %s" % [dim_lane.rift_labels()])
+	dim_lane.queue_free()
+	dims.dispose()
+	for command in ["git branch -a", "git branch --all", "git log --all --oneline", "git log --graph --all --oneline"]:
+		_check(RoomGame.reveals_dimensions(command), "'%s' explores every dimension" % command)
+	for command in ["git branch -d phantom", "git branch experiment", "git log --oneline", "git status"]:
+		_check(not RoomGame.reveals_dimensions(command), "'%s' does not explore every dimension" % command)
+
+	# ห้องประตูมิติที่มีคลื่น (portal + wave_every): ประตู คลื่น และภูตอยู่ร่วมกัน
+	var gate := await _fresh_session("room-v1-portal")
+	if not _check(gate != null, "session should start"):
+		return
+	await gate.execute("git config --global user.name \"Vel\"")
+	await gate.execute("git config --global user.email \"vel@magic-tower.local\"")
+	var portal := RoomGame.from_config({"hearts": 3, "portal": true, "needs_tome": true, "wave_every": 3})
+	_check(portal.portal and portal.has_waves(), "portal room with waves is created")
+	var gate_lane := ChaosLaneView.new()
+	root.add_child(gate_lane)
+	gate_lane.update_lane(portal, portal.describe(await gate.inspect(), []))
+	_check(gate_lane.is_portal_room() and gate_lane.has_waves(), "the dimension gate and the chaos waves share the lane")
+	_equal("ประตูมิติหลับ คลื่นโกลาหลซัดเข้ามาเพราะห้องนี้ยังไม่มีคัมภีร์", gate_lane.caption())
+	_check(gate_lane._imps.size() >= 1, "imps crawl out of the sleeping gate")
+	await _room_turn(gate, portal, "git status", false)
+	await _room_turn(gate, portal, "git status", false)
+	var portal_wave := await _room_turn(gate, portal, "git status", false)
+	_check(portal_wave["wave"], "turn 3 is a wave")
+	_equal(2, portal.hearts)
+	await _run_git("git init", gate)
+	for _i in 3:
+		await _room_turn(gate, portal, "git status")
+	_equal(2, portal.hearts) # มีคัมภีร์แล้ว คลื่นไม่ทำร้าย
+	gate_lane.update_lane(portal, portal.describe(await gate.inspect(), []))
+	_contains(gate_lane.caption(), "ตื่นแล้ว")
+	gate_lane.queue_free()
+	gate.dispose()
+
+	# ห้องประตูมิติแบบเดิม (ไม่มีคลื่น) ยังสงบเหมือนเดิม
+	var calm_lane := ChaosLaneView.new()
+	root.add_child(calm_lane)
+	var calm := RoomGame.from_config({"hearts": 3, "portal": true})
+	calm_lane.update_lane(calm, calm.describe(null, []))
+	_equal("ประตูมิติยังหลับ — ไม่มีอะไรไล่ล่า ร่ายคาถาได้ตามใจ", calm_lane.caption())
+	_equal(0, calm_lane._imps.size())
+	calm_lane.queue_free()
+
+
+## R4: ส่องคลัง (fetch) เป็นภาพของตัวเอง — หน้าใหม่รอที่ประตูคลัง คัมภีร์และผ้าปูไม่เปลี่ยน · pull ยังรับความรู้ลงคัมภีร์
+func _t_spell_effect_fetch_peek() -> void:
+	var seed := LevelMission.build_remote_seed({"name": "peek-tome", "commits": [
+		{"author": "Guardian", "message": "หนึ่ง", "files": {"a.txt": "1\n"}},
+		{"author": "Guardian", "message": "สอง", "files": {"b.txt": "2\n"}},
+	]})
+	var session := await _fresh_session("spell-fetch-peek", seed)
+	if not _check(session != null, "session should start"):
+		return
+	await session.execute("git config --global user.name \"Vel\"")
+	await session.execute("git config --global user.email \"vel@magic-tower.local\"")
+	await _run_git("git clone " + seed.clone_url, session)
+	var cast := func(command: String) -> Array:
+		var snapshot := await session.inspect()
+		var result := await session.execute(command)
+		_check(result.success, "%s\n%s" % [command, result.output])
+		var effects := SpellEffectDetector.detect(snapshot, await session.inspect(), command, result.success)
+		return effects.map(func(effect: Dictionary) -> int: return effect["kind"])
+	# คลังได้หน้าใหม่ทีหลัง (ผ่านสายเชื่อมชั่วคราว) ส่วนคัมภีร์และ origin/main ยังอยู่ที่หน้าเดิม
+	var vault_gains_page := func(path: String, message: String) -> void:
+		await _commit_file(session, path, message + "\n", message)
+		await _run_git("git remote add guardian " + seed.clone_url, session)
+		await _run_git("git push guardian main", session)
+		await _run_git("git remote remove guardian", session)
+		await _run_git("git reset --hard HEAD~1", session)
+
+	await vault_gains_page.call("c.txt", "สาม")
+	var before := await session.inspect()
+	_equal(2, RoomGame.local_page_count(before))
+	var fetched: Array = await cast.call("git fetch")
+	_check(fetched.has(SpellEffectDetector.Kind.PORTAL_PEEK), "fetch peeks into the vault: %s" % [fetched])
+	_check(not fetched.has(SpellEffectDetector.Kind.PORTAL_RECEIVE), "fetch does not pour pages into the tome")
+	var after := await session.inspect()
+	_equal(SpellEffectDetector.head_id(before), SpellEffectDetector.head_id(after)) # คัมภีร์ไม่เปลี่ยน
+	_equal(2, RoomGame.local_page_count(after)) # หน้าใหม่รออยู่ที่ประตู ยังไม่นับเป็นหน้าในคัมภีร์
+	_check(after.commits.size() > before.commits.size(), "the new page is visible in the vault history")
+	_check(session.files.read_all_text("c.txt").value == null, "the desk is untouched by fetch")
+
+	var pulled: Array = await cast.call("git pull")
+	_check(pulled.has(SpellEffectDetector.Kind.PORTAL_RECEIVE), "pull receives the waiting page: %s" % [pulled])
+	_check(not pulled.has(SpellEffectDetector.Kind.PORTAL_PEEK), "pull after fetch is not a peek")
+	_equal(3, RoomGame.local_page_count(await session.inspect()))
+
+	await vault_gains_page.call("d.txt", "สี่")
+	pulled = await cast.call("git pull")
+	_check(pulled.has(SpellEffectDetector.Kind.PORTAL_RECEIVE) and not pulled.has(SpellEffectDetector.Kind.PORTAL_PEEK),
+			"pull straight from the vault receives: %s" % [pulled])
+	session.dispose()
+
+	_contains(str(SpellEffectDetector.MEANINGS[SpellEffectDetector.Kind.PORTAL_PEEK]), "ส่องคลัง")
+	_check(SpellEffectDetector.TITLES.has(SpellEffectDetector.Kind.PORTAL_PEEK), "peek has a world title")
+	_check(SpellEffectOverlay.COLORS[SpellEffectDetector.Kind.PORTAL_PEEK] != SpellEffectOverlay.COLORS[SpellEffectDetector.Kind.PORTAL_RECEIVE],
+			"peek and receive look different")
+	var lifted := str(SpellEffectDetector.MEANINGS[SpellEffectDetector.Kind.CURSE_LIFTED])
+	_check(not lifted.contains("คัมภีร์"), "restore heals from the staging altar, not the tome: %s" % lifted)
+	_contains(lifted, "แท่นเตรียม")
 
 
 func _t_act1_closure() -> void:
