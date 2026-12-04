@@ -56,6 +56,10 @@ func _run() -> void:
 	await _test("file API blocks traversal and Git metadata", _t_file_api_blocks)
 	await _test("workspace API manages folders and renames safely", _t_workspace_api)
 	await _test("attempt identifiers and duplicate attempts are rejected", _t_attempt_identifiers)
+	await _test("sandbox: before a tome exists git never reaches a repository above the sandbox", _t_sandbox_escape_guards)
+	await _test("sandbox: fetch, pull and push go only through bound remotes, never local paths or force", _t_remote_arg_guards)
+	await _test("sandbox: Git metadata is blocked in any letter case, trailing-dot or short-name spelling", _t_git_metadata_case)
+	await _test("sandbox: dispose removes the attempt folder and nothing outside the workspace root", _t_attempt_cleanup)
 	await _test("level 1 mission step 1 accepts only the exact version spell", _t_level1_step1)
 	await _test("clear scoring: no timer is not a timeout, expiry gives 2 stars", _t_clear_scoring)
 	await _test("level 1 mission step 2 needs name, email and a non-empty name check", _t_level1_step2)
@@ -1579,3 +1583,212 @@ func _t_fragment_ceremony_slots() -> void:
 	_check(first.position.x >= host_rect.position.x and last.end.x <= host_rect.end.x, "slots leave the screen: %s .. %s" % [first, last])
 	_check(absf((first.position.x + last.end.x) * 0.5 - host_rect.get_center().x) <= 1.0, "slots off-centre: %s .. %s" % [first, last])
 	host.free()
+
+
+# ───────────── R2: ความปลอดภัยของ sandbox ─────────────
+
+
+func _t_sandbox_escape_guards() -> void:
+	# repo จริงชั้นบน (outer) ที่ครอบ workspace ทั้งก้อน — คาถาของผู้เล่นต้องไม่ไปแตะมันเลย
+	var runner := GitProcessRunner.new()
+	var tools := _test_root.path_join("escape-tools")
+	var outer := _test_root.path_join("escape-outer")
+	FsUtil.make_dirs(tools.path_join("hooks"))
+	FsUtil.make_dirs(outer)
+	FsUtil.write_text(tools.path_join("gitconfig"),
+			"[init]\n\tdefaultBranch = main\n[user]\n\tname = Outer\n\temail = outer@git-diwaa.local\n")
+	var outer_box := GitSandbox.new("outer", "outer", outer, outer, tools, tools.path_join("gitconfig"),
+			tools.path_join("hooks"))
+	_check((await runner.run(outer_box, outer, ["init"] as Array[String])).success, "outer repository init")
+	FsUtil.write_text(outer.path_join("treasure.txt"), "outer data\n")
+	await runner.run(outer_box, outer, ["add", "treasure.txt"] as Array[String])
+	var outer_commit := await runner.run(outer_box, outer, ["commit", "-m", "outer treasure"] as Array[String])
+	if not _check(outer_commit.success, "outer commit: " + outer_commit.output):
+		return
+
+	var session := await _create("escape", "player", RemoteSeed.empty(),
+			RealGitGameSessionFactory.new(outer.path_join("workspaces")))
+	if session == null:
+		return
+	_write("note.txt", "player note\n", session)
+	# ก่อนมีคัมภีร์: คาถาที่ต้องใช้ repo ไม่รัน git เลย
+	for command: String in ["git status", "git add .", "git commit -m x", "git log --oneline", "git diff"]:
+		var result := await session.execute(command)
+		_check(not result.success, "'%s' must not run before the tome exists" % command)
+		_equal(RealGitGameSession.NO_TOME_MESSAGE, result.output)
+
+	# เพดานการค้นหา repo: git ที่รันใน sandbox (เช่น ตัวตรวจ repo, clone ที่รันใน attempt root) มองไม่เห็น repo ชั้นบน
+	var attempt_root := session.info.repository_path.get_base_dir()
+	var box := GitSandbox.new("escape", "player", attempt_root, session.info.repository_path,
+			attempt_root.path_join("remotes"), attempt_root.path_join("config").path_join("gitconfig"),
+			attempt_root.path_join("disabled-hooks"))
+	for directory: String in [box.player_repository_path, box.attempt_root]:
+		var probe := await runner.run(box, directory, ["rev-parse", "--show-toplevel"] as Array[String])
+		_check(not probe.success, "git in %s must not discover the outer repository, got '%s'" % [directory, probe.output])
+
+	# คาถาที่ไม่ต้องมี repo ยังใช้ได้ก่อนสร้างคัมภีร์
+	_contains((await _run_git("git --version", session)).output, "git version")
+	await _run_git("git config --global user.name X", session)
+	await _run_git("git config --global user.email x@git-diwaa.local", session)
+
+	# GIT_DIR ที่สืบทอดมาจากเครื่องต้องไม่พาคาถาไปเขียน repo อื่น (คืนค่า env เดิมหลังเทสต์)
+	var had_git_dir := OS.has_environment("GIT_DIR")
+	var previous_git_dir := OS.get_environment("GIT_DIR")
+	OS.set_environment("GIT_DIR", outer.path_join(".git"))
+	var init := await session.execute("git init")
+	var add := await session.execute("git add .")
+	var commit := await session.execute("git commit -m inside")
+	if had_git_dir:
+		OS.set_environment("GIT_DIR", previous_git_dir)
+	else:
+		OS.unset_environment("GIT_DIR")
+	_check(init.success and add.success and commit.success,
+			"init/add/commit with GIT_DIR set: %s | %s | %s" % [init.output, add.output, commit.output])
+	var snapshot := await session.inspect()
+	if _check(snapshot.is_initialized and snapshot.commits.size() == 1, "the commit lands in the player repository"):
+		_equal("inside", snapshot.commits[0].subject)
+
+	# repo ชั้นบนยังมี commit เดียวและไม่มีไฟล์บนแท่นเพิ่ม
+	_equal("1", (await runner.run(outer_box, outer, ["rev-list", "--count", "HEAD"] as Array[String])).output)
+	_equal("", (await runner.run(outer_box, outer, ["diff", "--cached", "--name-only"] as Array[String])).output)
+	session.dispose()
+	FsUtil.delete_recursive(outer)
+	FsUtil.delete_recursive(tools)
+
+
+func _t_remote_arg_guards() -> void:
+	var session := await _fresh_session("remote-guards", RemoteSeed.empty())
+	var other := await _fresh_session("remote-guards-other", RemoteSeed.empty())
+	if not _check(session != null and other != null, "remote guard sessions should be created"):
+		return
+	await _publish_main(session)
+	# คลังของ session อื่น = ที่อยู่ในเครื่อง (absolute path) นอก sandbox นี้
+	var other_vault := other.info.repository_path.get_base_dir().path_join("remotes").path_join("origin.git")
+	_check(FsUtil.dir_exists(other_vault), "the other session's vault should exist at " + other_vault)
+	# คลังปลอมที่ผู้เล่นเขียนเองในห้อง: ชื่อที่ไม่ได้ผูกเป็นสายเชื่อม Git จะตีความเป็น path ข้างคัมภีร์
+	var marker := _test_root.path_join("remote-guards-ran")
+	_write("evil/HEAD", "ref: refs/heads/main\n", session)
+	_write("evil/refs/heads/.keep", "", session)
+	_write("evil/objects/info/alternates",
+			session.info.repository_path.path_join(".git").path_join("objects") + "\n", session)
+	_write("evil/config", "[core]\n\trepositoryformatversion = 0\n\tbare = true\n\talternateRefsCommand = \"touch '%s'; false\"\n" % marker, session)
+	_write("decoy.git/HEAD", "ref: refs/heads/main\n", session)
+
+	var path_rejection := GitCommandPolicy.REMOTE_PATH_REJECTION
+	var force_rejection := GitCommandPolicy.FORCE_REJECTION
+	var rejected := {
+		"git push \"%s\" main" % other_vault: path_rejection,
+		"git fetch \"%s\"" % other_vault: path_rejection,
+		"git push /abs/x.git main": path_rejection,
+		"git fetch ../x": path_rejection,
+		"git pull C:\\x main": path_rejection,
+		"git fetch ~/x": path_rejection,
+		"git push origin /tmp/x": path_rejection,
+		"git push origin main:/tmp/x": path_rejection,
+		"git push evil main": path_rejection,
+		"git fetch evil": path_rejection,
+		"git pull decoy main": path_rejection,
+		"git push -f origin main": force_rejection,
+		"git push --force origin main": force_rejection,
+		"git push --force-with-lease origin main": force_rejection,
+		"git pull --rebase": force_rejection,
+		"git pull -r origin main": force_rejection,
+	}
+	for command: String in rejected:
+		var result := await session.execute(command)
+		_check(not result.success and result.exit_code == -1, "'%s' must be rejected by the policy" % command)
+		_equal(rejected[command], result.output)
+	_check(not FsUtil.file_exists(marker), "a fake vault written in the room must never run its config")
+	_equal(0, (await other.remote_host.list_branches()).size())
+
+	# สายเชื่อมที่ผูกไว้ยังใช้ได้ตามปกติ
+	await _run_git("git remote add shadow " + session.info.remote_url, session)
+	for command: String in ["git push origin main", "git push -u origin main", "git fetch", "git pull",
+			"git fetch shadow", "git pull origin main"]:
+		var result := await _run_git(command, session)
+		_check(result.exit_code != -1, "'%s' must pass the policy: %s" % [command, result.output])
+	session.dispose()
+	other.dispose()
+
+
+func _t_git_metadata_case() -> void:
+	var session := await _fresh_session("metadata-case")
+	if not _check(session != null, "metadata session should be created"):
+		return
+	await _run_git("git config --global user.name \"Vel\"", session)
+	await _run_git("git config --global user.email vel@magic-tower.local", session)
+	await _run_git("git init", session)
+	await _commit_file(session, "scroll.txt", "scroll\n", "first scroll")
+	var config_path := session.info.repository_path.path_join(".git").path_join("config")
+	var original_config: Variant = FsUtil.read_text(config_path)
+	var marker := _test_root.path_join("metadata-case-ran")
+	var payload := "[core]\n\tfsmonitor = \"touch '%s'; false\"\n" % marker
+
+	# ทุก segment ที่ระบบไฟล์อาจพาไปถึง .git (ตัวพิมพ์ใหญ่/เล็ก, จุดหรือช่องว่างท้าย, ชื่อย่อ 8.3, stream ของ NTFS)
+	for path: String in [".GIT/config", ".Git/hooks/post-commit", "sub/.git/config", ".git./config",
+			".git /config", "git~1/config", "GIT~2/config", ".git::$INDEX_ALLOCATION/config",
+			".g\u200cit/config", "a\\.GIT\\config"]:
+		_check(not session.files.write_all_text(path, payload).ok, "writing %s must be rejected" % path)
+	_equal(original_config, FsUtil.read_text(config_path))
+	for path: String in [".GIT", "sub/.Git", "deep/GIT~1", ".git."]:
+		_check(not session.files.create_directory(path).ok, "creating %s must be rejected" % path)
+	_write("plain.txt", "plain\n", session)
+	for destination: String in [".GIT", "sub/.Git", "git~1", ".GIT/plain.txt"]:
+		_check(not session.files.move("plain.txt", destination).ok, "renaming to %s must be rejected" % destination)
+	_check(not session.files.move(".GIT/config", "stolen.txt").ok, "moving Git metadata out must be rejected")
+	_check(not session.files.read_all_text(".GIT/config").ok, "reading Git metadata must be rejected")
+
+	# ชื่อไฟล์ปกติที่มีคำว่า git ยังเขียนได้
+	for path: String in ["gitnote.txt", "my.git.txt", ".gitignore", "notes/git~draft.txt", "docs/.github/readme.md"]:
+		_write(path, "fine\n", session)
+		_equal("fine\n", _read(path, session))
+	_check(session.files.list_files().has("plain.txt"), "the scroll that failed to move stays where it was")
+
+	# กันอีกชั้น: ต่อให้ .git/config ถูกแก้ได้ core.fsmonitor ก็ถูกปิดด้วย config ระดับคำสั่ง
+	FsUtil.write_text(config_path, str(original_config) + payload)
+	await _run_git("git status", session)
+	_check(not FsUtil.file_exists(marker), "core.fsmonitor from .git/config must never run")
+
+	_check(not session.files.delete(".GIT/config").ok, "deleting Git metadata must be rejected")
+	_check(not session.files.delete_directory(".Git", true).ok, "deleting the Git folder must be rejected")
+	_check(FsUtil.file_exists(config_path), ".git/config must still exist")
+	session.dispose()
+
+
+func _t_attempt_cleanup() -> void:
+	var root := _test_root.path_join("cleanup-workspaces")
+	var factory := RealGitGameSessionFactory.new(root)
+	var first := await _create("cleanup", "first", RemoteSeed.empty(), factory)
+	var second := await _create("cleanup", "second", RemoteSeed.empty(), factory)
+	if first == null or second == null:
+		return
+	await _run_git("git init", first)
+	_write("note.txt", "note\n", first)
+	var first_attempt := first.info.repository_path.get_base_dir()
+	_check(FsUtil.dir_exists(first_attempt.path_join("remotes").path_join("origin.git")), "the attempt has its own vault")
+	first.dispose()
+	_check(not FsUtil.dir_exists(first_attempt), "dispose should remove " + first_attempt)
+	first.dispose()
+	_check(FsUtil.dir_exists(second.info.repository_path), "other attempts stay")
+	_check(FsUtil.dir_exists(root), "the workspace root stays")
+
+	# sandbox ที่ชี้ออกนอก workspace root (หรือเป็นตัว root เอง) ต้องไม่ถูกลบแม้สั่ง dispose
+	var outside := _test_root.path_join("cleanup-outside")
+	var twin := root + "-twin"
+	for folder: String in [outside, twin.path_join("cleanup").path_join("x")]:
+		FsUtil.make_dirs(folder)
+		FsUtil.write_text(folder.path_join("keep.txt"), "keep\n")
+	var workspace := GitWorkspaceManager.new(root)
+	for attempt_root: String in [outside, root, root.path_join("..").path_join("cleanup-outside"),
+			twin.path_join("cleanup").path_join("x"), ""]:
+		var stray := GitSandbox.new("cleanup", "stray", attempt_root, attempt_root.path_join("player-repo"))
+		RealGitGameSession.new(stray, workspace, null, GitProcessRunner.new(), RemoteSeed.empty()).dispose()
+	_check(FsUtil.file_exists(outside.path_join("keep.txt")), "a folder outside the workspace root is never deleted")
+	_check(FsUtil.file_exists(twin.path_join("cleanup").path_join("x").path_join("keep.txt")),
+			"a sibling folder that only shares the root's name prefix is never deleted")
+	_check(FsUtil.dir_exists(root) and FsUtil.dir_exists(second.info.repository_path), "the root itself is never deleted")
+
+	second.dispose()
+	_check(not FsUtil.dir_exists(second.info.repository_path.get_base_dir()), "the second attempt is removed too")
+	FsUtil.delete_recursive(outside)
+	FsUtil.delete_recursive(twin)

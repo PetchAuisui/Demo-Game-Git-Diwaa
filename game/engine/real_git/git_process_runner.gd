@@ -6,6 +6,13 @@ extends RefCounted
 const TIMEOUT_MSEC := 15000
 ## NUL ในผลลัพธ์ของ git (เช่น status -z) แปลงเป็นตัวอักษรนี้ เพราะ String ของ Godot เก็บ NUL ไม่ได้
 const NUL_CHAR := "\u0001"
+## ตัวแปร environment ที่สืบทอดมาจากเครื่องแล้วพา git ออกนอก sandbox ได้ (repo/index/object อื่น, config,
+## โปรแกรมภายนอก) — ล้างทิ้งระหว่าง spawn แล้วคืนค่าเดิมหลังจบ
+const INHERITED_ENVIRONMENT_TO_CLEAR: Array[String] = [
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_CONFIG_PARAMETERS", "GIT_EXTERNAL_DIFF", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_PAGER", "GIT_EDITOR",
+	"GIT_ASKPASS",
+]
 
 
 class Job extends RefCounted:
@@ -117,23 +124,41 @@ static func _sandbox_environment(sandbox: GitSandbox) -> Dictionary:
 	return {
 		"GIT_CONFIG_GLOBAL": sandbox.git_config_path,
 		"GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_CEILING_DIRECTORIES": ceiling_directory(sandbox),
 		"GIT_TERMINAL_PROMPT": "0",
 		"GCM_INTERACTIVE": "Never",
 		"GIT_EDITOR": "true",
 		"GIT_SEQUENCE_EDITOR": "true",
 		"GIT_MERGE_AUTOEDIT": "no",
 		"LC_ALL": "C",
-		"GIT_CONFIG_COUNT": "2",
+		"GIT_CONFIG_COUNT": "3",
 		"GIT_CONFIG_KEY_0": "core.hooksPath",
 		"GIT_CONFIG_VALUE_0": sandbox.hooks_path,
 		"GIT_CONFIG_KEY_1": "protocol.file.allow",
 		"GIT_CONFIG_VALUE_1": "always",
+		# config ระดับคำสั่งชนะ .git/config เสมอ: ต่อให้ .git/config ถูกแก้ ก็รันโปรแกรมผ่าน fsmonitor ไม่ได้
+		"GIT_CONFIG_KEY_2": "core.fsmonitor",
+		"GIT_CONFIG_VALUE_2": "false",
 	}
 
 
+## เพดานการค้นหา repo (GIT_CEILING_DIRECTORIES): Git ห้ามไต่ขึ้นไปหา .git เหนือโฟลเดอร์ของ attempt
+## ใช้โฟลเดอร์แม่ของ attempt_root เพราะ clone รันด้วย -C attempt_root และ Git ไม่นับโฟลเดอร์ปัจจุบันเป็นเพดาน
+static func ceiling_directory(sandbox: GitSandbox) -> String:
+	if sandbox.attempt_root.strip_edges().is_empty():
+		return ""
+	return FsUtil.full_path(sandbox.attempt_root).get_base_dir()
+
+
 ## ตั้ง environment ของโปรเซสเกมชั่วคราวให้ process ลูกสืบทอด คืนค่าเดิมไว้ใช้คืนสภาพ
+## ตัวแปรใน INHERITED_ENVIRONMENT_TO_CLEAR ที่ environment ไม่ได้กำหนดเองจะถูกล้างออกชั่วคราว
 static func _apply_environment(environment: Dictionary) -> Dictionary:
 	var saved := {}
+	for key in INHERITED_ENVIRONMENT_TO_CLEAR:
+		if environment.has(key):
+			continue
+		saved[key] = OS.get_environment(key) if OS.has_environment(key) else null
+		OS.unset_environment(key)
 	for key: String in environment:
 		saved[key] = OS.get_environment(key) if OS.has_environment(key) else null
 		OS.set_environment(key, str(environment[key]))
