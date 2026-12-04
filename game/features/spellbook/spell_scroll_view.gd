@@ -42,7 +42,7 @@ func _ready() -> void:
 ## ม้วนคาถาใหม่ที่เพิ่งได้รับ (แสดงทุกคาถาในม้วนพร้อมกัน)
 func show_new_spells(ids: Array[String], level: int) -> void:
 	_title.text = "ได้รับม้วนคาถาใหม่!"
-	_subtitle.text = "ด่านที่ %d · คาถาเหล่านี้ถูกเก็บลงสมุดคาถาแล้ว (เปิดดูได้ตลอดจากปุ่ม \"คาถา\" หรือพิมพ์ spells)" % level
+	_subtitle.text = "ด่านที่ %d · คาถาเหล่านี้ถูกเก็บลงสมุดคาถาแล้ว (เปิดดูได้ตลอดจากปุ่ม \"คาถา\")" % level
 	_button.text = "รับคาถา"
 	_icon.texture = load(PAPER) if ResourceLoader.exists(PAPER) else null
 	_fill(ids)
