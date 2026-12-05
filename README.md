@@ -2,6 +2,45 @@
 
 ระบบแกนกลางสำหรับเกมจำลองการทำงานของ Git ด้วย Git จริง เขียนด้วย GDScript ทั้งหมดบน Godot 4 ออกแบบให้ทดสอบผ่าน Terminal ได้โดยไม่ต้องเปิดเกม และไม่ผูก domain logic เข้ากับ UI
 
+## ดาวน์โหลดและติดตั้ง (ผู้เล่น)
+
+1. **ติดตั้ง Git ก่อน (รุ่น 2.23 ขึ้นไป)** เกมใช้ Git จริงในเครื่อง ไม่มี Git = เล่นด่านไม่ได้
+   ดาวน์โหลดที่ <https://git-scm.com/downloads> แล้วตรวจในหน้าต่าง Terminal / Command Prompt ด้วย
+   ```sh
+   git --version
+   ```
+2. ดาวน์โหลดเกมจากหน้า [Releases](https://github.com/PetchAuisui/Demo-Game-Git-Diwaa/releases) เลือกไฟล์ตามระบบปฏิบัติการ
+   - **Windows** (`Git-Diwaa-<รุ่น>-windows.zip`): แตก zip แล้วรัน `Git-Diwaa.exe`
+     ถ้าขึ้นหน้าต่าง SmartScreen ให้กด **More info → Run anyway** (เกมยังไม่ได้เซ็นรับรอง)
+   - **macOS** (`Git-Diwaa-<รุ่น>-macos.zip`): แตก zip แล้วลาก `Git-Diwaa.app` เข้าโฟลเดอร์ Applications
+     แอปไม่ได้ผ่าน notarize ของ Apple จึงต้องเปิดครั้งแรกด้วย **คลิกขวา → Open**
+     (macOS 15 ขึ้นไป: เปิดหนึ่งครั้งแล้วไปที่ System Settings → Privacy & Security → **Open Anyway**)
+     หรือปลดล็อกด้วย Terminal:
+     ```sh
+     xattr -dr com.apple.quarantine /Applications/Git-Diwaa.app
+     ```
+     เกมเรียกคำสั่ง `git` ตาม PATH ของตัวแอป แอปที่เปิดจาก Finder/Dock ได้แค่ PATH พื้นฐานของระบบ
+     (`/usr/bin:/bin:/usr/sbin:/sbin`) ไม่ใช่ PATH ของ Terminal จึงไม่เห็น Git ที่ติดตั้งผ่าน Homebrew
+     (`/opt/homebrew/bin` หรือ `/usr/local/bin`) แต่จะใช้ `/usr/bin/git` ของ Apple ซึ่งต้องมี Command Line Tools
+     ถ้ายังไม่มี (เกมแจ้งว่าต้องติดตั้ง Git หรือ macOS ถามให้ติดตั้ง developer tools) ให้ติดตั้งแล้วเปิดเกมใหม่:
+     ```sh
+     xcode-select --install
+     ```
+   - **Linux** (`Git-Diwaa-<รุ่น>-linux.zip`): แตก zip แล้วให้สิทธิ์รันก่อนเปิด
+     ```sh
+     chmod +x Git-Diwaa.x86_64
+     ./Git-Diwaa.x86_64
+     ```
+3. v1.0 เล่นแบบ "ผู้เยี่ยมชม" (หน้าจอ "เล่นแบบไม่ล็อกอิน") เท่านั้น เพราะยังไม่มี server สำหรับเข้าสู่ระบบ
+   ตั้งชื่อในเกมแล้วเริ่มเล่นได้เลย ความคืบหน้า (save) เก็บไว้ในเครื่องนี้เท่านั้น
+4. ภาค 1 มี 15 ชั้น
+
+> หมายเหตุ: Git ในเครื่องจริงบางเครื่องตั้งชื่อกิ่งแรกเป็น `master` แทน `main`
+> ถ้าอยากให้ตรงกับในเกมเวลาฝึกกับโปรเจกต์ของตัวเอง ตั้งค่าครั้งเดียวด้วย
+> ```sh
+> git config --global init.defaultBranch main
+> ```
+
 ## สถานะปัจจุบัน
 
 - Godot Sandbox UI (GDScript) ใช้โครงสร้าง OOP แบบโมดูลและเชื่อมกับ repository จำลองที่ใช้ Git จริง

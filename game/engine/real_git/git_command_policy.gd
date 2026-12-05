@@ -7,6 +7,19 @@ const ALLOWED_COMMANDS: Array[String] = [
 	"branch", "switch", "merge", "clone", "remote", "fetch", "pull", "push",
 ]
 
+## ข้อความปฏิเสธภาษาโลกเวท (plan §4.2.1, §4.6) — ข้อผิดพลาดจริงจาก Git ไม่ผ่านตรงนี้ จึงคงเดิม
+const CHECKOUT_REJECTION := "คาถาเก่า checkout ถูกแยกเป็นประตูมิติ (switch) กับฟื้นคืน (restore) แล้ว"
+const NOT_TAUGHT_REJECTION := "คาถา %s ไม่อยู่ในตำราของหอคอยนี้ — ใช้ได้เฉพาะคาถาที่เรียนมาแล้ว"
+## fetch/pull/push ชี้ไปที่อยู่ในเครื่อง (path) แทนชื่อสายเชื่อมที่ผูกไว้
+const REMOTE_PATH_REJECTION := "ส่ง/ดึงได้เฉพาะผ่านสายเชื่อมที่ผูกไว้ (เช่น origin) ไม่ใช่ที่อยู่ในเครื่อง"
+## push --force / pull --rebase ยังไม่ได้สอน (plan §4.6)
+const FORCE_REJECTION := "คาถาบังคับส่ง/ดึงแบบเรียงใหม่ยังไม่ได้สอนในหอคอยนี้"
+## ป้าย "↺ เริ่มขั้นนี้ใหม่" ต้องตรงกับปุ่มในแผงภารกิจ
+const CLONE_NOT_EMPTY_REJECTION := "ห้องนี้มีคัมภีร์อยู่แล้ว คัดลอกคัมภีร์จากคลังทับลงไปไม่ได้ — กด ↺ เริ่มขั้นนี้ใหม่ แล้วคัดลอกก่อนสร้างคัมภีร์เอง"
+const FETCH_USAGE := "รูปแบบคาถา: git fetch หรือ git fetch <สายเชื่อม>"
+const PULL_USAGE := "รูปแบบคาถา: git pull หรือ git pull <สายเชื่อม> <มิติ>"
+const PUSH_USAGE := "รูปแบบคาถา: git push, git push <สายเชื่อม> <มิติ> หรือ git push -u <สายเชื่อม> <มิติ>"
+
 var _sandbox: GitSandbox
 var _remotes: RemoteRegistry
 
@@ -25,7 +38,7 @@ func validate(arguments: Array[String]) -> String:
 	if arguments[0] == "config":
 		return _validate_config(arguments)
 	if not ALLOWED_COMMANDS.has(arguments[0]):
-		return "Command 'git %s' is not enabled in Git-Diwaa." % arguments[0]
+		return _not_taught_message(arguments[0])
 
 	for argument in arguments:
 		if _is_process_escape_option(argument):
@@ -65,6 +78,13 @@ func validate(arguments: Array[String]) -> String:
 		"push":
 			return _validate_push(arguments)
 	return "Unsupported command."
+
+
+## ข้อความปฏิเสธคาถาที่เกมไม่สอน (stash, rebase, cherry-pick, revert, tag, checkout ฯลฯ)
+static func _not_taught_message(command: String) -> String:
+	if command == "checkout":
+		return CHECKOUT_REJECTION
+	return NOT_TAUGHT_REJECTION % command
 
 
 static func _validate_config(arguments: Array[String]) -> String:
@@ -161,7 +181,7 @@ func _validate_clone(arguments: Array[String]) -> String:
 	if arguments.size() != 2:
 		return "Use: git clone <game-remote-url>."
 	if FsUtil.dir_has_entries(_sandbox.player_repository_path):
-		return "The player repository must be empty before clone."
+		return CLONE_NOT_EMPTY_REJECTION
 	return _validate_remote_url(arguments[1])
 
 
@@ -177,24 +197,69 @@ func _validate_remote(arguments: Array[String]) -> String:
 	return "Git-Diwaa supports remote -v, add, set-url and remove."
 
 
-static func _validate_fetch(arguments: Array[String]) -> String:
-	if arguments.size() <= 2 and (arguments.size() == 1 or _is_safe_ref(arguments[1])):
-		return ""
-	return "Use: git fetch [remote]."
+func _validate_fetch(arguments: Array[String]) -> String:
+	return _validate_transfer(arguments, [], 1, FETCH_USAGE)
 
 
-static func _validate_pull(arguments: Array[String]) -> String:
-	var remaining := _without(arguments, ["--rebase"])
-	if remaining.size() <= 2 and remaining.all(_is_safe_ref):
-		return ""
-	return "Use: git pull [--rebase] [remote] [branch]."
+func _validate_pull(arguments: Array[String]) -> String:
+	for index in range(1, arguments.size()):
+		var value := arguments[index]
+		if value == "--rebase" or value == "-r" or value.begins_with("--rebase="):
+			return FORCE_REJECTION
+	return _validate_transfer(arguments, [], 2, PULL_USAGE)
 
 
-static func _validate_push(arguments: Array[String]) -> String:
-	var remaining := _without(arguments, ["-u", "--set-upstream", "-f", "--force"])
-	if remaining.size() <= 2 and remaining.all(_is_safe_ref):
-		return ""
-	return "Use: git push [-u] [--force] [remote] [branch]."
+func _validate_push(arguments: Array[String]) -> String:
+	for index in range(1, arguments.size()):
+		var value := arguments[index]
+		if value == "-f" or value == "--force" or value.begins_with("--force-with-lease"):
+			return FORCE_REJECTION
+	return _validate_transfer(arguments, ["-u", "--set-upstream"], 2, PUSH_USAGE)
+
+
+## fetch/pull/push: ตัด option ที่อนุญาตออกแล้ว เหลือได้ไม่เกิน max_positional ตัว (ชื่อสายเชื่อม แล้วตามด้วยมิติ)
+## สายเชื่อมต้องเป็นชื่อ ไม่ใช่ path และมิติต้องไม่ชี้ไปที่อยู่ในเครื่อง
+func _validate_transfer(arguments: Array[String], allowed_options: Array[String], max_positional: int,
+		usage: String) -> String:
+	var remaining := _without(arguments, allowed_options)
+	if remaining.size() > max_positional or remaining.any(func(value: String) -> bool: return value.begins_with("-")):
+		return usage
+	if not remaining.is_empty() and (not _is_remote_name(remaining[0]) or _names_local_entry(remaining[0])):
+		return REMOTE_PATH_REJECTION
+	for index in range(1, remaining.size()):
+		if _looks_like_local_path(remaining[index]):
+			return REMOTE_PATH_REJECTION
+	if not remaining.all(_is_safe_ref):
+		return usage
+	return ""
+
+
+## ชื่อสายเชื่อม: ^[A-Za-z0-9][A-Za-z0-9._-]*$ (ไม่มี / \ หรือ : จึงเป็น path หรือ URL ไม่ได้)
+static func _is_remote_name(value: String) -> bool:
+	if value.is_empty() or value == "." or value == ".." or not _is_ascii_alphanumeric(value[0]):
+		return false
+	for index in value.length():
+		var character := value[index]
+		if not _is_ascii_alphanumeric(character) and not "._-".contains(character):
+			return false
+	return true
+
+
+## ชื่อที่ไม่ได้ผูกเป็นสายเชื่อม Git จะตีความเป็น path ข้าง ๆ คัมภีร์ (<ชื่อ> หรือ <ชื่อ>.git)
+## ถ้ามีของชื่อนั้นอยู่ในห้อง อาจเป็นคลังปลอมที่ผู้เล่นเขียนขึ้นเอง จึงไม่ยอม
+func _names_local_entry(remote_name: String) -> bool:
+	for candidate in [remote_name, remote_name + ".git"]:
+		var path := _sandbox.player_repository_path.path_join(candidate)
+		if FsUtil.dir_exists(path) or FsUtil.file_exists(path):
+			return true
+	return false
+
+
+## มิติ (refspec) ที่หน้าตาเป็นที่อยู่ในเครื่อง: ขึ้นต้นด้วย / \ ~, มี .. หรือ :, หรือเป็นรูปไดรฟ์ C:
+static func _looks_like_local_path(value: String) -> bool:
+	if value.begins_with("/") or value.begins_with("\\") or value.begins_with("~"):
+		return true
+	return value.contains("..") or value.contains(":")
 
 
 ## อาร์กิวเมนต์หลังชื่อคำสั่ง ตัด option ที่ระบุออก

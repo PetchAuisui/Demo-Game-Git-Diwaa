@@ -2,19 +2,26 @@ class_name LevelMissionPanel
 extends PanelContainer
 
 ## แผงภารกิจของด่านที่แสดงทับพื้นที่กลางของ Sandbox: ขั้นที่ ชื่อภารกิจ เรื่องย่อ
-## เช็กลิสต์ภารกิจ ข้อความตอบกลับเมื่อพิมพ์ผิด ปุ่มคำใบ้ และปุ่มไปต่อเมื่อทำครบ
+## เช็กลิสต์ภารกิจ ข้อความตอบกลับเมื่อพิมพ์ผิด ปุ่มคำใบ้ ปุ่ม ↺ เริ่มขั้นนี้ใหม่ (ระหว่างเล่น) และปุ่มไปต่อเมื่อทำครบ
+## ปุ่มคำใบ้เปิดทีละระดับ (แผน §4.7): กดครั้งแรก = ระดับ 1 กดอีกครั้ง = ระดับถัดไป เปิดครบแล้วกด = ซ่อน
+## จำนวนระดับถูกตัดตาม Act แล้วใน LevelMission · เปลี่ยนเป้าหมายแล้วเริ่มนับระดับใหม่
 ## ไม่ตรวจคำสั่งเอง: รับ LevelMission มาแสดงและเรียก refresh() เมื่อสถานะเปลี่ยน
 
 signal continue_pressed
-## ผู้เล่นแพ้ในมินิเกมห้อง (หัวใจหมด) แล้วกดเริ่มชั้นนี้ใหม่
+## เริ่มขั้นนี้ใหม่: แพ้ในมินิเกมห้อง (หัวใจหมด) แล้วกดลองใหม่ หรือกดปุ่ม ↺ ระหว่างเล่นแล้วยืนยัน
 signal retry_pressed
 ## เปิดสมุดคาถา (คาถาที่เรียนมาแล้ว)
 signal spellbook_pressed
 
 const FONT_REGULAR_PATH := "res://assets/fonts/ChakraPetch-Regular.ttf"
 const FONT_BOLD_PATH := "res://assets/fonts/ChakraPetch-Bold.ttf"
+const DIALOG_THEME_PATH := "res://features/sandbox/file_dialog_theme.tres"
 const DONE_COLOR := SandboxThemeTokens.PROMPT_GREEN
 const MAX_FEEDBACK_SECONDS := 6.0
+## ปุ่มเริ่มขั้นนี้ใหม่ (ทางออกจากทุกทางตัน ไม่ต้องรอหัวใจหมด) และกล่องยืนยัน
+const RESTART_LABEL := "↺ เริ่มขั้นนี้ใหม่"
+const RESTART_CONFIRM_HEADING := "เริ่มขั้นนี้ใหม่?"
+const RESTART_CONFIRM_MESSAGE := "ความคืบหน้าในขั้นนี้จะหายไป"
 
 var _mission: LevelMission
 var _font_regular: Font
@@ -26,13 +33,25 @@ var _story_label: Label
 var _rows_box: VBoxContainer
 var _hint_button: Button
 var _hint_label: Label
+var _hint_button_text: Label
 var _feedback_label: Label
 var _complete_box: VBoxContainer
 var _complete_label: Label
 var _continue_button: Button
+## ปุ่ม ↺ บนหัวแผง แสดงตลอดระหว่างเล่นขั้น (ซ่อนเมื่อขั้นจบ — ตอนแพ้ใช้ปุ่มลองใหม่ในกล่องผลแทน)
+var _restart_button: Button
+## สร้างตอนกดครั้งแรก (ต้องอยู่ใน scene tree แล้วจึงจัดสไตล์ได้)
+var _restart_dialog: ConfirmationDialog
 var _feedback_tween: Tween
-var _hint_visible := false
+## จำนวนระดับคำใบ้ที่เปิดอยู่ของเป้าหมายปัจจุบัน (0 = ซ่อน)
+var _hint_level := 0
+## เป้าหมายที่ _hint_level นับอยู่ — เปลี่ยนเป้าหมายแล้วรีเซ็ต
+var _hint_objective_id := ""
+## ระดับสูงสุดที่ผู้เล่นเคยเปิดในขั้นนี้ (ไม่ลดลงเมื่อซ่อน/เปลี่ยนเป้าหมาย)
+var _max_hint_level_opened := 0
 var _retry_mode := false
+## กดปุ่มลองใหม่ (ตอนแพ้) ไปแล้ว — ดับเบิลคลิก/Enter ซ้ำต้องไม่ส่ง retry_pressed อีกจนกว่าจะแสดงกล่องผลใหม่
+var _retry_sent := false
 
 
 func _init() -> void:
@@ -60,7 +79,9 @@ func setup(mission: LevelMission) -> void:
 	_badge_label.text = "ด่านที่ %d · %d/%d" % [mission.level_number, mission.step, mission.total_steps]
 	_title_label.text = mission.title
 	_story_label.text = mission.story
-	_hint_visible = false
+	_hint_level = 0
+	_hint_objective_id = ""
+	_max_hint_level_opened = 0
 	_retry_mode = false
 	_complete_box.visible = false
 	_feedback_label.text = ""
@@ -89,9 +110,47 @@ func refresh() -> void:
 		_rows_box.add_child(_build_row(str(objective.get("short", objective["text"])), done, is_current))
 
 	var finished := _mission.is_complete()
+	var current_id := "" if current.is_empty() else str(current["id"])
+	if current_id != _hint_objective_id:
+		_hint_objective_id = current_id
+		_hint_level = 0
+	var levels := _current_hints()
+	_hint_level = mini(_hint_level, levels.size())
 	_hint_button.visible = not finished
-	_hint_label.visible = _hint_visible and not finished
-	_hint_label.text = str(current.get("hint", ""))
+	_restart_button.visible = not finished and not _complete_box.visible
+	_hint_button_text.text = "คำใบ้" if _hint_level == 0 or levels.size() <= 1 \
+			else "คำใบ้ %d/%d" % [_hint_level, levels.size()]
+	_hint_label.visible = _hint_level > 0 and not finished
+	_hint_label.text = "\n".join(levels.slice(0, _hint_level))
+
+
+## จำนวนระดับคำใบ้ที่เปิดอยู่ตอนนี้ (0 = ซ่อน)
+func hint_level() -> int:
+	return _hint_level
+
+
+## ระดับคำใบ้สูงสุดที่เคยเปิดในขั้นนี้
+func max_hint_level_opened() -> int:
+	return _max_hint_level_opened
+
+
+## true เมื่อปุ่ม ↺ เริ่มขั้นนี้ใหม่ กดได้ (ระหว่างเล่นขั้น)
+func is_restart_available() -> bool:
+	return _restart_button.visible
+
+
+## กดปุ่มคำใบ้: เปิดระดับถัดไป หรือซ่อนเมื่อเปิดครบแล้ว
+func reveal_next_hint() -> void:
+	var count := _current_hints().size()
+	_hint_level = _hint_level + 1 if _hint_level < count else 0
+	_max_hint_level_opened = maxi(_max_hint_level_opened, _hint_level)
+	refresh()
+
+
+func _current_hints() -> Array[String]:
+	if _mission == null:
+		return []
+	return _mission.hints_for(_mission.current_objective())
 
 
 ## แสดงข้อความตอบกลับสั้น ๆ (เช่น เตือนพิมพ์ผิด / ยืนยันว่าทำสำเร็จ) แล้วจางหายเอง
@@ -112,13 +171,16 @@ func show_feedback(text: String, is_error: bool = false) -> void:
 
 func show_complete(message: String, button_text: String) -> void:
 	_retry_mode = false
+	_retry_sent = false
+	_continue_button.disabled = false
 	_complete_label.add_theme_color_override("font_color", DONE_COLOR)
-	_hint_visible = false
+	_hint_level = 0
 	_complete_label.text = message
 	_continue_button.text = button_text
 	_complete_box.visible = true
 	_rows_box.visible = false # ติ๊กครบแล้ว ใช้ข้อความสำเร็จแทน เพื่อไม่ให้แผงสูงจนดันแผง Files ลงไปใต้เทอร์มินัล
 	_hint_button.visible = false
+	_restart_button.visible = false
 	_hint_label.visible = false
 	show_feedback("")
 	_complete_box.modulate.a = 0.0
@@ -203,6 +265,7 @@ func _build() -> void:
 		hint_text.add_theme_font_override("font", _font_bold)
 	hint_text.add_theme_font_size_override("font_size", 16)
 	hint_row.add_child(hint_text)
+	_hint_button_text = hint_text
 
 	_hint_button.mouse_entered.connect(func():
 		hint_icon.modulate = Color(1.0, 0.9, 0.5, 1.0)
@@ -218,7 +281,7 @@ func _build() -> void:
 
 	var book_button := Button.new()
 	book_button.text = "คาถา"
-	book_button.tooltip_text = "สมุดคาถา: เปิดดูคาถาที่เรียนมาแล้ว (หรือพิมพ์ spells ในวงร่ายเวท)"
+	book_button.tooltip_text = "สมุดคาถา: เปิดดูคาถาที่เรียนมาแล้ว"
 	book_button.custom_minimum_size = Vector2(0, 32)
 	book_button.focus_mode = Control.FOCUS_NONE
 	book_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -254,6 +317,30 @@ func _build() -> void:
 	_feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_feedback_label)
 
+	# อยู่ท้ายแผงชิดขวา (หัวแผงแคบเกินจะใส่ปุ่มเพิ่ม) — ซ่อนแล้วไม่กินที่
+	_restart_button = Button.new()
+	_restart_button.name = "RestartStepButton"
+	_restart_button.text = RESTART_LABEL
+	_restart_button.tooltip_text = "ตั้งโลกของขั้นนี้ใหม่ตั้งแต่ต้น — ใช้เมื่อติดจนไปต่อไม่ได้"
+	_restart_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_restart_button.custom_minimum_size = Vector2(0, 30)
+	_restart_button.focus_mode = Control.FOCUS_NONE
+	_restart_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var restart_style := SandboxThemeTokens.create_button_style()
+	restart_style.content_margin_left = 10
+	restart_style.content_margin_right = 10
+	restart_style.content_margin_top = 2
+	restart_style.content_margin_bottom = 2
+	for state in ["normal", "hover", "pressed"]:
+		_restart_button.add_theme_stylebox_override(state, restart_style)
+	_restart_button.add_theme_font_size_override("font_size", 16)
+	if _font_regular != null:
+		_restart_button.add_theme_font_override("font", _font_regular)
+	_restart_button.add_theme_color_override("font_color", SandboxThemeTokens.TEXT_SECONDARY)
+	_restart_button.add_theme_color_override("font_hover_color", SandboxThemeTokens.GOLD_TITLE)
+	_restart_button.pressed.connect(_on_restart_pressed)
+	root.add_child(_restart_button)
+
 	_complete_box = VBoxContainer.new()
 	_complete_box.visible = false
 	_complete_box.add_theme_constant_override("separation", 8)
@@ -271,6 +358,10 @@ func _build() -> void:
 		_continue_button.add_theme_font_override("font", _font_bold)
 	_continue_button.pressed.connect(func() -> void:
 		if _retry_mode:
+			if _retry_sent:
+				return
+			_retry_sent = true
+			_continue_button.disabled = true
 			retry_pressed.emit()
 		else:
 			continue_pressed.emit())
@@ -296,8 +387,27 @@ func _build_row(text: String, done: bool, is_current: bool) -> Control:
 
 
 func _on_hint_pressed() -> void:
-	_hint_visible = not _hint_visible
-	refresh()
+	reveal_next_hint()
+
+
+## กด ↺: ถามยืนยันก่อน เพราะความคืบหน้าในขั้นนี้จะหายไป → ยืนยันแล้ว emit retry_pressed
+func _on_restart_pressed() -> void:
+	if _restart_dialog == null:
+		_restart_dialog = ConfirmationDialog.new()
+		_restart_dialog.name = "RestartStepDialog"
+		_restart_dialog.title = RESTART_CONFIRM_HEADING
+		_restart_dialog.borderless = true
+		_restart_dialog.unresizable = true
+		_restart_dialog.ok_button_text = "เริ่มใหม่"
+		_restart_dialog.cancel_button_text = "เล่นต่อ"
+		if ResourceLoader.exists(DIALOG_THEME_PATH):
+			_restart_dialog.theme = load(DIALOG_THEME_PATH) as Theme
+		add_child(_restart_dialog)
+		var message := DialogStyle.apply(_restart_dialog, DialogStyle.WARNING, "↺", RESTART_CONFIRM_HEADING, true)
+		message.text = RESTART_CONFIRM_MESSAGE
+		_restart_dialog.size = Vector2i(520, 100)
+		_restart_dialog.confirmed.connect(func() -> void: retry_pressed.emit())
+	_restart_dialog.popup_centered()
 
 
 func _make_label(font_size: int, color: Color, bold: bool) -> Label:

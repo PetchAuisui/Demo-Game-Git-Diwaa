@@ -2,7 +2,8 @@ class_name RoomSpellStage
 extends RefCounted
 ## ฉากของคาถาในห้อง: ทุกคาถาหลักของแต่ละด่านมี "ช่วงเวลาเด่น" ของตัวเองบนเฟอร์นิเจอร์และลานโกลาหล
 ## เหตุ → การปะทะ → ผล เสมอ (เวลร่าย → พลังวิ่งไปที่เป้า → เป้าตอบสนอง) ไม่ใช่สติกเกอร์ลอย ๆ
-##   git init      ห้องโถงร้าง (ซูมใกล้) → กล้องซูมออก เฟอร์นิเจอร์ร่วงลงมาทีละชิ้น → วงเวทกาง แสงทองฟาด → คัมภีร์ร่วงลงมาประทับ แสงของมันกวาดลานเผาภูต
+##   git init      ห้องหลับ (ซูมใกล้) ประตูมิติม่วงบนลานยังหลับ → ประกายคาถาปลุกประตูเป็นทอง → แสงปลุกห้อง
+##                 → คัมภีร์ลอยออกจากประตูลงแท่น → เวลเดินเข้าประตูสู่มิติ main (ห้องที่ไม่มีประตู: วงเวทกาง → คัมภีร์ร่วงลงมา)
 ##   git clone     ประตูคลังเวทเปิดเหนือแท่น → คัมภีร์ลอยออกจากประตูลงมาประทับ
 ##   git status    แสงตะเกียงกวาดทั้งห้อง (ห้องมืดถูกเปิดเผย)
 ##   git log       หน้าประวัติปลิวออกจากคัมภีร์
@@ -13,6 +14,7 @@ extends RefCounted
 ##   git merge     พลังสองมิติพุ่งมาปะทะรวมกันที่คัมภีร์ · ปะทะ (conflict) ไฟกับน้ำแข็งชนกันที่แท่นเตรียม
 ##   git remote    สายเชื่อมทองระหว่างคัมภีร์กับคลังเวท (ตัดสาย = สายดำขาดสะบั้น)
 ##   git push/pull หน้าคัมภีร์ไหลเข้า/ออกจากประตูคลังเวท
+##   git fetch     หน้าใหม่ลอยออกจากประตูคลังแล้วค้างรออยู่ที่ประตู — ไม่ไหลเข้าคัมภีร์ ไม่แตะผ้าปู
 ## ข้อมูลทั้งหมดมาจาก SpellEffectDetector (สิ่งที่ Git ทำจริง) ไม่ใช่การเดาจากข้อความคำสั่ง
 
 const DESK := RoomGame.STATE_DESK
@@ -36,6 +38,7 @@ const ANNOUNCE_AT := {
 	SpellEffectDetector.Kind.DIMENSION_CLASH: 0.3,
 	SpellEffectDetector.Kind.PORTAL_SEND: 0.7,
 	SpellEffectDetector.Kind.PORTAL_RECEIVE: 0.75,
+	SpellEffectDetector.Kind.PORTAL_PEEK: 0.6,
 	SpellEffectDetector.Kind.NAME_BOUND: 0.0,
 	SpellEffectDetector.Kind.RUNE_GLOW: 0.0,
 }
@@ -90,6 +93,8 @@ func play(effects: Array[Dictionary], command: String, snapshot: GitRepositorySn
 				_portal_send()
 			SpellEffectDetector.Kind.PORTAL_RECEIVE:
 				_portal_receive()
+			SpellEffectDetector.Kind.PORTAL_PEEK:
+				_portal_peek()
 			SpellEffectDetector.Kind.FIZZLE:
 				_view.lane().fizzle()
 
@@ -135,6 +140,9 @@ func _wait(seconds: float) -> void:
 ##   1.9–2.7  แสงคัมภีร์กวาดลานเผาภูต แล้วประตูโกลาหลสงบ
 ## ห้องที่ตื่นอยู่แล้ว (ไม่ใช่ห้องหลับ): วงเวทกางบนแท่น → ลำแสง → คัมภีร์ลงแท่น
 func _tome_born(effect: Dictionary) -> void:
+	if _view.lane().is_portal_room():
+		_tome_through_portal(effect)
+		return
 	_view.hold_scene(3.0)
 	_view.lane().hold_imps(2.8)
 	var dormant := _view.begin_wake()
@@ -167,11 +175,81 @@ func _tome_born(effect: Dictionary) -> void:
 	_view.shake(7.0)
 	_view.finish_wake()
 	_view.announce(effect)
-	_view.lane().holy_sweep()
+	# ห้องที่ต้องมีหน้าในคัมภีร์ (needs_tome "pages"): คัมภีร์เปล่ายังรองรับคลื่นไม่ได้ — ภูตยังอยู่ ไม่มีแสงเผา
+	if not _view.lane().needs_pages():
+		_view.lane().holy_sweep()
 	if circle != null and is_instance_valid(circle):
 		var fade := circle.create_tween()
 		fade.tween_property(circle, "modulate:a", 0.0, 0.5)
 		fade.tween_callback(circle.queue_free)
+
+
+## git init ในห้องประตูมิติ (ด่าน git init) — ช่วงเวลานี้คือการเปิดทางสู่มิติแรก
+## (ห้องประตูที่มีคลื่นด้วย: ตอนคัมภีร์ประทับ แสงของมันกวาดลานเผาภูตที่คลานออกจากประตู):
+##   0.0–0.3  เวลยกมือ ประกายทองพุ่งจากมือไปที่ประตูวนสีม่วงทางซ้ายของลาน
+##   0.3–0.75 ประตูขยายวาบ หยุดภาพชั่วครู่ ม่วงกลายเป็นทองของมิติ main แสงทองส่องพื้นหิน
+##   0.75–1.75 แสงจากประตูแผ่เป็นวงไปทั่วห้อง ของแต่ละชิ้นตื่นเมื่อแสงผ่าน กล้องถอยกลับขนาดจริง
+##   1.75–2.4 คัมภีร์ลอยโค้งออกจากประตูขึ้นไปลงแท่น (เล็กแล้วขยายเต็มเล่ม) มีแสงไหลตาม
+##   2.4      กระทบ: หยุดภาพ ประกาย ห้องสั่น ชื่อคาถาขึ้น หัวห้องเปลี่ยนเป็นมิติ main
+##   2.7–     เวลเดินไปหน้าประตู หันหลัง แล้วก้าวจมหายเข้าไปในมิติ main
+func _tome_through_portal(effect: Dictionary) -> void:
+	var lane := _view.lane()
+	var landing := 2.4
+	var walk_at := landing + 0.3
+	_view.hold_scene(walk_at + lane.walk_duration() + 0.2)
+	# คำบรรยายในลานเปลี่ยนตอนคัมภีร์ประทับ ไม่ใช่ตอนเริ่มร่าย · ห้องประตูที่มีคลื่น: ภูตรอแสงคัมภีร์มาเผา
+	var burns := lane.has_waves() and not lane.needs_pages()
+	lane.hold_imps(landing + (0.5 if burns else 0.0))
+	_view.begin_wake()
+	var u := _u()
+	var gate_global := lane.global_position + lane.gate_point()
+	var gate := _view.to_fx(gate_global)
+	lane.vel_cast()
+	_bolt(_lane_point(lane.vel_hand()), gate, Color(1.4, 1.2, 0.7), 0.3)
+	await _wait(0.3)
+	PixelFx.hit_stop(_view.get_tree(), 0.07)
+	lane.open_gate(0.45)
+	_view.shake(5.0)
+	await _wait(0.45)
+	await _wait(_view.wake_room(gate_global))
+	await _tome_flight(gate, _tome_point(), 0.65)
+	var pedestal := _view.furniture(TOME)
+	pedestal.tome_born(0.0, 0.05)
+	pedestal.page_written()
+	PixelFx.hit_stop(_view.get_tree(), 0.08)
+	PixelFx.spawn(_fx(), "commit_sparkle", _top(TOME), u * 1.2)
+	_view.shake(6.0)
+	_view.finish_wake()
+	_view.announce(effect)
+	if burns:
+		lane.holy_sweep()
+	await _wait(walk_at - landing)
+	lane.walk_into_gate()
+
+
+## คัมภีร์ลอยโค้งจาก a (ประตูมิติ) ไป b (ที่วางบนแท่น): เริ่มเล็ก ขยายเต็มเล่มตอนถึง โยกเล็กน้อย มีแสงไหลตามหลัง
+func _tome_flight(a: Vector2, b: Vector2, seconds: float) -> void:
+	var texture: Texture2D = load(RoomView.TOME_TEXTURE) if ResourceLoader.exists(RoomView.TOME_TEXTURE) else null
+	if texture == null:
+		return
+	var pedestal := _view.furniture(TOME)
+	var full := 26.0 * pedestal.pixel_unit() / float(texture.get_height())
+	var tome := Sprite2D.new()
+	tome.texture = texture
+	tome.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tome.position = a
+	tome.scale = Vector2.ONE * full * 0.35
+	_fx().add_child(tome)
+	var lift := Vector2(lerpf(a.x, b.x, 0.3), minf(a.y, b.y) - 50.0 * _u())
+	_stream(a, b, 4, Color("ffe07a"))
+	var tw := tome.create_tween()
+	tw.tween_method(func(t: float) -> void:
+		var e := ease(t, -1.6)
+		tome.position = a.lerp(lift, e).lerp(lift.lerp(b, e), e)
+		tome.scale = Vector2.ONE * full * lerpf(0.35, 1.0, e)
+		tome.rotation = sin(t * PI * 2.0) * 0.18 * (1.0 - t), 0.0, 1.0, seconds)
+	await tw.finished
+	tome.queue_free()
 
 
 ## git clone: ประตูคลังเวทเปิดเหนือแท่น แล้วคัมภีร์ (พร้อมประวัติทั้งเล่ม) ลอยลงมาประทับ
@@ -328,7 +406,7 @@ func _portal_send() -> void:
 	_view.shake(3.0)
 
 
-## git pull / fetch: จารึกใหม่ไหลลงจากประตูคลังเวทเข้าสู่คัมภีร์
+## git pull: จารึกใหม่ไหลลงจากประตูคลังเวทเข้าสู่คัมภีร์
 func _portal_receive() -> void:
 	_view.lane().vel_cast()
 	_view.lane().vault_flare()
@@ -336,6 +414,24 @@ func _portal_receive() -> void:
 	await _wait(0.75)
 	_view.furniture(TOME).page_written()
 	PixelFx.spawn(_fx(), "commit_sparkle", _tome_point(), _u())
+
+
+## git fetch: ประตูคลังเวทเรืองขึ้น หน้าใหม่ลอยออกจากประตูแล้วค้างรออยู่หน้าประตู (ส่องเห็นแต่ยังไม่รับ)
+## ไม่มีอะไรไหลเข้าคัมภีร์ (ไม่เรียก page_written) และไม่แตะผ้าปู — ต่างจาก pull ที่หน้าใหม่ไหลลงคัมภีร์
+func _portal_peek() -> void:
+	var lane := _view.lane()
+	lane.vel_cast()
+	lane.vault_flare()
+	var gate := _vault_point()
+	var u := _u()
+	var color: Color = SpellEffectOverlay.COLORS[SpellEffectDetector.Kind.PORTAL_PEEK]
+	for i in 3:
+		var rest := gate + Vector2((i - 1) * 10.0 * u, -14.0 * u - float(i % 2) * 5.0 * u)
+		_hover_page(gate, rest, color, i * 0.12, 1.8)
+	await _wait(0.6)
+	var glint := PixelFx.spawn(_fx(), "stage_sparkle", gate + Vector2(0, -10 * u), u * 0.6)
+	if glint != null:
+		glint.modulate = color
 
 
 ## git remote: สายเชื่อมระหว่างคัมภีร์กับคลังเวท — ดู (-v) = สายทองเรือง · ผูก/ย้าย = สายใหม่ต่อเข้า · ลบ = สายดำขาด
@@ -446,6 +542,28 @@ func _flutter(a: Vector2, b: Vector2, color: Color) -> void:
 		page.position = a.lerp(b, ease(t, 0.5)) + Vector2(sin(t * 9.0) * 6.0, 0)
 		page.rotation = sin(t * 7.0) * 0.6, 0.0, 1.0, 0.9)
 	tw.parallel().tween_property(page, "modulate:a", 0.0, 0.4).set_delay(0.5)
+	tw.tween_callback(page.queue_free)
+
+
+## หน้ากระดาษลอยจาก a ไปค้างที่ b (ลอยขึ้นลงเบา ๆ อยู่ hold วินาที) แล้วจางหายตรงนั้น — ไม่ไปไหนต่อ
+func _hover_page(a: Vector2, b: Vector2, color: Color, delay: float, hold: float) -> void:
+	var page := ColorRect.new()
+	page.color = color
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.size = Vector2(5, 7) * _u()
+	page.pivot_offset = page.size * 0.5
+	page.position = a
+	page.modulate.a = 0.0
+	_fx().add_child(page)
+	var bob := 2.0 * _u()
+	var tw := page.create_tween()
+	tw.tween_interval(delay)
+	tw.tween_property(page, "modulate:a", 1.0, 0.15)
+	tw.parallel().tween_property(page, "position", b, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(t: float) -> void:
+		page.position = b + Vector2(0, sin(t * TAU * 2.0) * bob)
+		page.rotation = sin(t * TAU) * 0.15, 0.0, 1.0, hold)
+	tw.tween_property(page, "modulate:a", 0.0, 0.4)
 	tw.tween_callback(page.queue_free)
 
 

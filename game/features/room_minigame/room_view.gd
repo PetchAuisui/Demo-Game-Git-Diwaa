@@ -37,6 +37,7 @@ const STATE_TAG_COLORS := {
 	"conflict": Color("ff7b7b"),
 }
 const HEART_COLOR := Color("ff5a7a")
+const SEALED_COLOR := Color("e8c48a")
 const IDLE_HINT := "คลิกกระดาษในห้องเพื่อหยิบขึ้นมาอ่าน"
 const IDLE_ALPHA := 0.55
 const MEWLA_SHEETS := {
@@ -291,7 +292,7 @@ func celebrate_objective(streak: int, finished: bool, flawless: bool) -> void:
 		PixelFx.spawn(_fx_layer, "confetti", Vector2(size.x * 0.8, size.y), unit, 0.0, true)
 
 
-## ตัวนับเศษคัมภีร์ต้นกำเนิด (n/12) — แสดงเมื่อเรื่องดำเนินถึงการตามหาเศษแล้ว · gained = เพิ่งได้ชิ้นใหม่ (เด้ง)
+## ตัวนับเศษคัมภีร์ต้นกำเนิด (n/FragmentLedger.TOTAL) — แสดงเมื่อเรื่องดำเนินถึงการตามหาเศษแล้ว · gained = เพิ่งได้ชิ้นใหม่ (เด้ง)
 func set_fragments(count: int, show: bool, gained: bool = false) -> void:
 	_fragment_label.visible = show or count > 0
 	_fragment_label.text = "✦ เศษคัมภีร์ %d/%d" % [count, FragmentLedger.TOTAL]
@@ -369,15 +370,15 @@ func begin_wake() -> bool:
 	return true
 
 
-## คลื่นแสงแผ่จากแท่นวางคัมภีร์ไปทั่วห้อง ของแต่ละชิ้นตื่นเมื่อแสงผ่าน กล้องถอยกลับขนาดจริงในช่วงเดียวกัน
-## คืนเวลาที่ใช้ (วินาที)
-func wake_room() -> float:
+## คลื่นแสงแผ่จากแท่นวางคัมภีร์ (หรือจุด from เช่น ประตูมิติบนลาน) ไปทั่วห้อง ของแต่ละชิ้นตื่นเมื่อแสงผ่าน
+## กล้องถอยกลับขนาดจริงในช่วงเดียวกัน — คืนเวลาที่ใช้ (วินาที)
+func wake_room(from: Vector2 = Vector2.INF) -> float:
 	if not _dormant:
 		return 0.0
 	var seconds := 1.0
 	_camera.pull_back(seconds)
 	var pedestal: RoomFurniture = _furniture[RoomGame.STATE_TOME]
-	var origin := pedestal.top_global()
+	var origin := pedestal.top_global() if from == Vector2.INF else from
 	var farthest := 0.0
 	for state in _furniture:
 		var node: RoomFurniture = _furniture[state]
@@ -394,13 +395,16 @@ func wake_room() -> float:
 		var node: RoomFurniture = _furniture[state]
 		var at := node.global_position + node.size * 0.5
 		var delay := clampf(origin.distance_to(at) / reach, 0.0, 1.0)
+		# แสงมาจากประตูมิติ: คัมภีร์กำลังจะลอยมาลงแท่นวางคัมภีร์ ฝุ่นตรงนั้นจะบังเส้นทางของมัน
+		var dusty: bool = from == Vector2.INF or state != RoomGame.STATE_TOME
 		# เวลาที่แสงไปถึง (ประมาณการ ease-out ของวงแสง)
 		var when := seconds * (1.0 - sqrt(1.0 - delay))
 		var panel := node.get_parent() as Control
 		get_tree().create_timer(when).timeout.connect(func() -> void:
 			node.wake(0.35)
 			create_tween().tween_property(panel, "modulate", Color(1, 1, 1, panel.modulate.a), 0.35)
-			spawn_under_camera("dust_puff", node.top_global() + Vector2(0, -4), fx_unit() * 0.6))
+			if dusty:
+				spawn_under_camera("dust_puff", node.top_global() + Vector2(0, -4), fx_unit() * 0.6))
 	return seconds
 
 
@@ -535,8 +539,8 @@ func announce(effect: Dictionary) -> void:
 	title.add_theme_constant_override("outline_size", 6)
 	box.add_child(title)
 	var meaning := _label(14, Color(1, 1, 1, 0.85), false)
-	var detail := str(effect.get("detail", ""))
-	meaning.text = str(effect.get("meaning", "")) + ("" if detail.is_empty() else " · " + detail.left(40))
+	meaning.text = SpellEffectOverlay._meaning_line(effect)  # ความหมายจริงขึ้นเฉพาะครั้งแรกของคาถา (T1.7)
+	meaning.visible = not meaning.text.is_empty()
 	meaning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(meaning)
 	_fx_layer.add_child(box)
@@ -603,6 +607,11 @@ func show_note(lines: PackedStringArray, seconds: float = 9.0) -> void:
 	_event_tween.tween_interval(seconds)
 	_event_tween.tween_property(_event_label, "modulate:a", 0.0, 0.8)
 	_event_tween.tween_callback(_show_idle_hint)
+
+
+## หยิบของที่ถูกผนึก: ห้องบอกว่าอักขระถูกผนึก (ไม่เปิดเนื้อหา และโลกไม่เดิน)
+func show_sealed() -> void:
+	show_note(PackedStringArray([RoomGame.SEALED_TEXT]), 4.5)
 
 
 ## แสดงเหตุการณ์ในโลก (คลื่น, สลาย, ก่อตัวใหม่) — คลื่นทำให้ห้องสั่นและเรืองม่วง
@@ -1094,11 +1103,16 @@ func _make_item(item: Dictionary, index: int) -> Control:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	row.tooltip_text = "คลิกเพื่ออ่าน %s" % item["path"]
 	var path := str(item["path"])
+	# ของที่ถูกผนึก (RoomGame.sealed): ยังเห็นว่ามีอยู่ แต่คลิกแล้วห้องบอกว่าอ่านด้วยตาไม่ได้ — ไม่ส่งคำขออ่าน
+	var sealed: bool = item.get("sealed", false)
+	row.tooltip_text = RoomGame.SEALED_TEXT if sealed else "คลิกเพื่ออ่าน %s" % path
 	row.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			item_pressed.emit(path))
+			if sealed:
+				show_sealed()
+			else:
+				item_pressed.emit(path))
 	row.mouse_entered.connect(func() -> void: row.modulate = Color(1.25, 1.2, 1.0))
 	row.mouse_exited.connect(func() -> void: row.modulate = Color.WHITE)
 	row.add_theme_constant_override("separation", 6)
@@ -1158,6 +1172,10 @@ func _make_item(item: Dictionary, index: int) -> Control:
 			label.add_theme_color_override("font_color", Color("ffd36b"))
 		if kind == "curse":
 			label.add_theme_color_override("font_color", Color("d6a8ff"))
+		if sealed:
+			# ตราผนึกกำกับ: รู้ว่ามีแผ่นนี้อยู่ แต่อักขระถูกผนึกไว้
+			label.text = "🔒 " + label.text
+			label.add_theme_color_override("font_color", SEALED_COLOR)
 		# ป้ายสถานะ: บอกว่าแผ่นนี้คืออะไรในภาษา Git (ตรงกับหมวดในผลของ git status)
 		var git := str(item.get("git", ""))
 		if git != "committed" and not git.is_empty():

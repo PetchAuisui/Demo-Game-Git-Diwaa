@@ -19,11 +19,17 @@ extends RefCounted
 ##             | committed       paths: [..], count   ทุกไฟล์ใน paths ถูกจารึกแล้ว (ไม่เหลือสถานะค้าง) และมี commit ≥ count
 ##             | not_staged      paths: [..]          ไม่มีไฟล์ใดใน paths อยู่บนแท่นเตรียม
 ##             | not_committed   paths: [..]          ไฟล์ใน paths ไม่ได้อยู่ในคัมภีร์ (ยังไร้ตรา / แค่อยู่บนแท่น / ไม่มีอยู่)
-##             | branch_absent   branch               ไม่มี branch ชื่อนี้แล้ว
+##             | branch_absent   branch | branches: [..]  ไม่มี branch ชื่อนี้แล้ว (branches = ทุกชื่อในรายการต้องหาย ใช้ร่วมกับ branch ได้)
 ##             | has_conflict                         มีไฟล์ที่มิติปะทะ (merge conflict) อยู่
+##             | resolved                             มีคัมภีร์และไม่มีไฟล์ใดค้างการปะทะแล้ว (นิเสธของ has_conflict)
+##                                                    ปิดการปะทะด้วยการวางขึ้นแท่น หรือจารึกทุกสิ่งที่คัมภีร์รู้จักทีเดียว (-am) ก็ผ่าน
+##                                                    ใช้คู่กับ content เพื่อตัดสินว่าเนื้อหาที่ปิดการปะทะตรงกฎ
 ##             | in_sync         upstream (ไม่บังคับ)   branch ปัจจุบันผูกกับคลังเวทและตรงกับฝั่งคลังพอดี
+##             | fetched         count                กิ่งปัจจุบันผูกคลังเวทแล้ว และกิ่งฝั่งคลังในเครื่อง (เช่น origin/main)
+##                                                    มีหน้าประวัติ (ตัวเอง + บรรพบุรุษ) ≥ count — ผ่านทั้งหลัง fetch และหลัง pull
 ##       max_count (ใช้ได้ทุก check) = มี commit ได้ไม่เกินจำนวนนี้ (กันการ "แก้" ด้วยการจารึกของที่ถูกสาปทับ)
-##       exclude (ใช้กับ staged / committed) = ไฟล์เหล่านี้ต้องไม่อยู่บนแท่นและไม่ถูกจารึก (เช่น ม้วนคำสาป)
+##       exclude (ใช้ได้ทุก check) = ไฟล์เหล่านี้ต้องไม่อยู่บนแท่นและไม่อยู่ในคัมภีร์ (เช่น ม้วนคำสาป)
+##               ไฟล์ไร้ตรา ไฟล์ที่ถูกลบ หรือไม่มีอยู่เลย = ผ่าน (ต้องมี file_reader จึงแยก "จารึกแล้วและสะอาด" กับ "ไม่มีอยู่" ได้)
 ##             | commits_at_least count               มี commit อย่างน้อย count ครั้ง
 ##             | clean                                working tree และ stage ว่าง
 ##             | branch_exists   branch               มี branch ชื่อนี้
@@ -35,17 +41,37 @@ extends RefCounted
 ##                           ลงท้ายด้วย * = ขึ้นต้นด้วย เช่น "-n*" รับทั้ง -n 3 และ -n3
 ##       all_flags (ไม่บังคับ) = ต้องมีครบทุกตัว เช่น ["--graph", "--all"]
 ##       without_flags (ไม่บังคับ) = ห้ามมีตัวใดเลย เช่น ["-m", "-am"] (จารึกผ่านหน้าคัมภีร์/editor)
+##       on_branch (ใช้ได้ทุก check) = ผ่านได้เฉพาะเมื่อยืนอยู่บน branch ชื่อนี้ (เช่น จารึกกุญแจในมิติ experiment)
+##       content (ใช้ได้ทุก check) = {path: {"has": [..], "lacks": [..]}} เนื้อหาไฟล์ในพื้นที่ทำงานต้องมีทุกคำใน has
+##               และไม่มีคำใดใน lacks (เช่น ห้ามเหลือเส้นปะทะ <<<<<<<) อ่านผ่าน file_reader — ไม่มี reader / อ่านไม่ได้ = ไม่ผ่าน
 ##       objective แบบ state จะถูกตรวจเมื่อ objective ก่อนหน้าทั้งหมดสำเร็จแล้วเท่านั้น (เป็นลำดับเหตุการณ์ในเรื่อง)
 ##
 ## คีย์เสริมทุกชนิด:
 ##   world       ข้อความ "โลกตอบสนอง" สั้น ๆ ที่แสดงเมื่อสำเร็จ (แทนบทสนทนายาว)
 ##   unordered   true = ทำสลับลำดับกับเป้าหมาย unordered ข้างเคียงได้ (แต่ยังต้องรอเป้าหมายก่อนหน้าที่ไม่ใช่ unordered)
 ##   spawn       [{"write": path, "content": ...} | {"run": "git ..."}] ของที่ปรากฏในโลกเมื่อเป้าหมายนี้สำเร็จ (เช่น ประตูเปิดแล้วเศษคัมภีร์ร่วงออกมา)
+##   hints       [ระดับ1, ระดับ2, ระดับ3] คำใบ้หลายระดับ (Scaffolding Fading, แผน §4.7) เปิดทีละระดับด้วยปุ่มคำใบ้
+##               ระดับ 1 = ผลในโลกที่ต้องการ · 2 = คาถาที่เกี่ยว (ชื่อในโลก) · 3 = คำสั่งจริง (Act 1 เท่านั้น)
+##               จำนวนระดับถูกตัดตาม Act (HINT_LEVELS_BY_ACT) · ของเดิม "hint": "<ข้อความเดียว>" ยังใช้ได้ (= ระดับเดียว)
+##               หลัง create(): "hints" = รายการที่ตัดตาม Act แล้ว และ "hint" = คำใบ้ที่มิวราช่วยเอง (ระดับ 1)
+##               ซึ่งถูกลบออกใน Act ที่มิวราไม่ช่วยเอง (Act 3)
+##
+## คีย์ของขั้น:
+##   files_mode  "full" (ค่าเริ่ม) = แผงผ้าปูเวทสร้าง/เปลี่ยนชื่อ/ลบไฟล์ได้ · "edit_only" = เปิด แก้ และบันทึกได้อย่างเดียว
 
 signal objective_completed(objective_id: String)
 signal mission_completed
 
 const EMAIL_PATTERN := "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+## จำนวนระดับคำใบ้สูงสุดต่อ Act (แผน §4.4 "ปุ่มคำใบ้", §4.7)
+const HINT_LEVELS_BY_ACT := {1: 3, 2: 2, 3: 2}
+## ชั้นสุดท้ายของแต่ละ Act: Act 1 = 1–15 · Act 2 = 16–20 · Act 3 = 21–24
+const ACT_1_LAST_LEVEL := 15
+const ACT_2_LAST_LEVEL := 20
+
+## ค่าของคีย์ "files_mode" ของขั้น
+const FILES_MODE_FULL := "full"
+const FILES_MODE_EDIT_ONLY := "edit_only"
 
 ## RegEx ที่คอมไพล์แล้ว (pattern -> RegEx หรือ null ถ้า pattern ผิด) ไม่ต้องคอมไพล์ใหม่ทุกคำสั่ง
 static var _regex_cache: Dictionary = {}
@@ -69,6 +95,11 @@ var room: Dictionary = {}
 ## คลังเวทกลาง (GitHub จำลอง) ของด่าน: {"name", "description", "commits": [{"author", "message", "files"}], "empty": bool}
 ## ว่าง = บัญชีที่ยังไม่มี repo (ค่าเริ่มต้นของ sandbox)
 var remote: Dictionary = {}
+## โหมดแผงผ้าปูเวทของขั้นนี้: FILES_MODE_FULL หรือ FILES_MODE_EDIT_ONLY
+var files_mode: String = FILES_MODE_FULL
+## ตัวอ่านไฟล์ในพื้นที่ทำงานสำหรับ objective แบบ state (modifier content และ exclude)
+## Callable(path: String) -> Variant คืนเนื้อหา (String) หรือ null เมื่อไม่มีไฟล์/อ่านไม่ได้ — ผู้สร้าง mission เป็นคนตั้ง
+var file_reader: Callable
 
 var _done: Dictionary = {}
 ## ผลลัพธ์ล่าสุดของคำสั่งที่สำเร็จ (คำสั่งที่ยุบช่องว่างแล้ว -> stdout) ใช้กับ say แบบ answer_from
@@ -92,14 +123,84 @@ static func create(level_num: int, step_num: int) -> LevelMission:
 	mission.success_text = str(definition.get("success_text", "ภารกิจสำเร็จ!"))
 	mission.time_limit = float(definition.get("time_limit", level_data.get("time_limit", 0.0)))
 	for objective in definition.get("objectives", []):
-		mission.objectives.append(objective)
+		mission.objectives.append(prepare_hints(objective, level_num))
 	for panel in definition.get("panels", []):
 		mission.panels.append(str(panel))
 	for action in definition.get("setup", []):
 		mission.setup.append(action)
 	mission.room = definition.get("room", {})
 	mission.remote = definition.get("remote", {})
+	# files_mode: "full" (ค่าเริ่ม) | "edit_only" = แผงผ้าปูเวทเปิด/แก้/บันทึกได้อย่างเดียว ค่าอื่นถือเป็น full
+	var mode := str(definition.get("files_mode", FILES_MODE_FULL))
+	mission.files_mode = FILES_MODE_EDIT_ONLY if mode == FILES_MODE_EDIT_ONLY else FILES_MODE_FULL
 	return mission
+
+
+## Act ของชั้นนี้: 1 (ชั้น 1–15) · 2 (16–20) · 3 (21 ขึ้นไป)
+static func act_for_level(level_num: int) -> int:
+	if level_num <= ACT_1_LAST_LEVEL:
+		return 1
+	if level_num <= ACT_2_LAST_LEVEL:
+		return 2
+	return 3
+
+
+## จำนวนระดับคำใบ้สูงสุดของชั้นนี้
+static func max_hint_levels(level_num: int) -> int:
+	return int(HINT_LEVELS_BY_ACT.get(act_for_level(level_num), 1))
+
+
+## มิวราช่วยเอง (ร่ายพลาดซ้ำ / เสียหัวใจ → บอกคำใบ้ระดับ 1) เปิดใน Act 1–2 ปิดใน Act 3 (มิวรา "พูดน้อยลง")
+static func auto_help_enabled(level_num: int) -> bool:
+	return act_for_level(level_num) < 3
+
+
+## คำใบ้ของเป้าหมายเรียงตามระดับ ตัดตาม Act ของชั้น: อ่าน "hints" (รายการ) หรือ "hint" (ข้อความเดียวแบบเดิม)
+## ข้อความว่างถูกข้าม · ไม่มีคำใบ้ = รายการว่าง
+static func hint_levels(objective: Dictionary, level_num: int) -> Array[String]:
+	var levels: Array[String] = []
+	var raw: Variant = objective.get("hints", null)
+	if raw is Array:
+		for item in raw:
+			var text := str(item).strip_edges()
+			if not text.is_empty():
+				levels.append(text)
+	elif raw is String and not (raw as String).strip_edges().is_empty():
+		levels.append((raw as String).strip_edges())
+	if levels.is_empty():
+		var single := str(objective.get("hint", "")).strip_edges()
+		if not single.is_empty():
+			levels.append(single)
+	return levels.slice(0, max_hint_levels(level_num))
+
+
+## สำเนาของเป้าหมายที่คำใบ้ถูกจัดตาม Act แล้ว (ไม่แก้ dictionary ต้นฉบับของไฟล์ด่าน)
+## "hints" = ระดับที่เปิดได้ · "hint" = คำใบ้ที่มิวราช่วยเอง (ระดับ 1) หรือไม่มีคีย์นี้เลยเมื่อมิวราไม่ช่วยเอง
+static func prepare_hints(objective: Dictionary, level_num: int) -> Dictionary:
+	var prepared := objective.duplicate()
+	var levels := hint_levels(objective, level_num)
+	prepared["hints"] = levels
+	prepared.erase("hint")
+	if auto_help_enabled(level_num) and not levels.is_empty():
+		prepared["hint"] = levels[0]
+	return prepared
+
+
+func act() -> int:
+	return act_for_level(level_number)
+
+
+## คำใบ้ทุกระดับของเป้าหมายในขั้นนี้ (ตัดตาม Act แล้ว)
+func hints_for(objective_data: Dictionary) -> Array[String]:
+	return hint_levels(objective_data, level_number)
+
+
+## คำใบ้ที่มิวราช่วยเองของเป้าหมายปัจจุบัน ("" = ไม่มี หรือ Act นี้มิวราไม่ช่วยเอง)
+func auto_hint() -> String:
+	if not auto_help_enabled(level_number):
+		return ""
+	var levels := hints_for(current_objective())
+	return levels[0] if not levels.is_empty() else ""
 
 
 ## true เมื่อขั้นนี้ควรแสดงแผงนี้
@@ -298,7 +399,7 @@ func _matches_state(objective: Dictionary, tokens: PackedStringArray, success: b
 	var without: Array = objective.get("without_flags", [])
 	if without.any(func(flag: Variant) -> bool: return has_flag(tokens, str(flag))):
 		return false
-	return evaluate_state(objective, snapshot)
+	return evaluate_state(objective, snapshot, file_reader)
 
 
 ## คำสั่งมีตัวเลือกนี้ไหม ("-n*" = token ใดขึ้นต้นด้วย -n)
@@ -313,16 +414,23 @@ static func has_flag(tokens: PackedStringArray, flag: String) -> bool:
 
 
 ## ตรวจเงื่อนไขสถานะ (static เพื่อใช้ซ้ำและทดสอบได้โดยไม่ต้องมี mission)
-static func evaluate_state(objective: Dictionary, snapshot: GitRepositorySnapshot) -> bool:
+## file_reader = ตัวอ่านไฟล์ในพื้นที่ทำงาน (ดู var file_reader) ใช้กับ modifier content และ exclude
+static func evaluate_state(objective: Dictionary, snapshot: GitRepositorySnapshot, file_reader: Callable = Callable()) -> bool:
 	if snapshot == null:
 		return false
 	var paths: Array = objective.get("paths", [])
 	if objective.has("max_count") and snapshot.commits.size() > int(objective["max_count"]):
 		return false
+	# on_branch: "<ชื่อ>" — check ผ่านได้เฉพาะเมื่อกิ่งปัจจุบันคือชื่อนี้ (เช่น จารึกกุญแจในมิติที่ถูกต้อง)
+	if objective.has("on_branch") and (snapshot.current_branch == null \
+			or str(snapshot.current_branch) != str(objective["on_branch"])):
+		return false
+	# exclude: [..] — ไฟล์เหล่านี้ต้องไม่อยู่บนแท่นและไม่อยู่ในคัมภีร์ ไฟล์ที่ถูกลบหรือไม่มีอยู่ = ผ่าน
 	var exclude: Array = objective.get("exclude", [])
-	if not exclude.is_empty() and not exclude.all(func(path: Variant) -> bool:
-			var status := _status_of(snapshot, str(path))
-			return status != null and not _is_staged_state(status.index_state)):
+	if not exclude.all(func(path: Variant) -> bool: return _outside_tome(snapshot, str(path), file_reader)):
+		return false
+	# content: {path: {"has": [..], "lacks": [..]}} — เนื้อหาไฟล์จริงต้องตรงกฎ (อ่านผ่าน file_reader)
+	if objective.has("content") and not _content_matches(objective["content"], file_reader):
 		return false
 	match str(objective.get("check", "")):
 		"cast":
@@ -350,8 +458,23 @@ static func evaluate_state(objective: Dictionary, snapshot: GitRepositorySnapsho
 				var status := _status_of(snapshot, str(path))
 				return status != null and (status.index_state == GitFileState.UNTRACKED or status.index_state == GitFileState.ADDED))
 		"branch_absent":
-			var gone := str(objective.get("branch", ""))
-			return snapshot.is_initialized and not snapshot.branches.any(func(branch: GitBranchInfo) -> bool: return branch.name == gone)
+			# branch: "<ชื่อ>" (เดิม) และ/หรือ branches: [..] — ทุกชื่อต้องหายไปจากโลกแล้ว
+			var gone: Array[String] = []
+			if objective.has("branch"):
+				gone.append(str(objective["branch"]))
+			for branch_name in objective.get("branches", []):
+				gone.append(str(branch_name))
+			return snapshot.is_initialized and not snapshot.branches.any(func(branch: GitBranchInfo) -> bool: return gone.has(branch.name))
+		"fetched":
+			# fetched + count: กิ่งปัจจุบันผูกคลังเวทแล้ว และกิ่งฝั่งคลังที่เครื่องรู้จัก (upstream เช่น origin/main)
+			# มีหน้าประวัติ (ตัวเอง + บรรพบุรุษตาม parent_ids) ≥ count — ทั้ง fetch และ pull ขยับ upstream จึงผ่านทั้งคู่
+			for branch in snapshot.branches:
+				if not branch.is_current or branch.upstream == null:
+					continue
+				for other in snapshot.branches:
+					if other.name == str(branch.upstream) and other.commit_id != null:
+						return _history_length(snapshot, str(other.commit_id)) >= int(objective.get("count", 1))
+			return false
 		"in_sync":
 			# branch ปัจจุบันผูกกับคลังเวทแล้ว และชี้ commit เดียวกับฝั่งคลัง (ไม่นำหน้า ไม่ตามหลัง)
 			for branch in snapshot.branches:
@@ -366,6 +489,10 @@ static func evaluate_state(objective: Dictionary, snapshot: GitRepositorySnapsho
 			return false
 		"has_conflict":
 			return snapshot.files.any(func(file: GitFileStatus) -> bool:
+				return file.index_state == GitFileState.UNMERGED or file.working_tree_state == GitFileState.UNMERGED)
+		"resolved":
+			# นิเสธของ has_conflict: ไม่มีไฟล์ใดค้างสถานะปะทะ (UNMERGED) ทั้งฝั่งแท่นและฝั่งผ้าปู
+			return snapshot.is_initialized and not snapshot.files.any(func(file: GitFileStatus) -> bool:
 				return file.index_state == GitFileState.UNMERGED or file.working_tree_state == GitFileState.UNMERGED)
 		"branch_exists":
 			var wanted := str(objective.get("branch", ""))
@@ -386,6 +513,62 @@ static func _status_of(snapshot: GitRepositorySnapshot, path: String) -> GitFile
 
 static func _is_staged_state(state: int) -> bool:
 	return state in [GitFileState.ADDED, GitFileState.MODIFIED, GitFileState.DELETED, GitFileState.RENAMED, GitFileState.COPIED]
+
+
+## ไฟล์อยู่นอกคัมภีร์ (ใช้กับ exclude) = ไม่อยู่บนแท่นเตรียม และไม่อยู่ในการจารึก (ตรรกะเดียวกับ not_staged + not_committed)
+## และไฟล์ที่ถูกลบหรือไม่มีอยู่เลยก็ผ่าน (ลบม้วนคำสาปทิ้งต้องไม่ทำให้ติดถาวร)
+## ไฟล์ที่ไม่อยู่ใน status เป็นได้ทั้ง "จารึกแล้วและสะอาด" และ "ไม่มีอยู่" — แยกด้วย file_reader (ยังอ่านได้ = อยู่ในคัมภีร์)
+## ไม่มี reader: ถือว่าอยู่ในคัมภีร์เมื่อคัมภีร์มีหน้าแล้ว (ตัดสินแบบระวังไว้ก่อน)
+static func _outside_tome(snapshot: GitRepositorySnapshot, path: String, file_reader: Callable) -> bool:
+	var status := _status_of(snapshot, path)
+	if status != null:
+		# ไร้ตรา (??) เท่านั้นที่อยู่นอกคัมภีร์ — บนแท่น (A/M/D/R/C), ปะทะ หรือคัมภีร์รู้จักแล้ว (แก้/ลบบนผ้าปู) ไม่ผ่าน
+		return status.index_state == GitFileState.UNTRACKED
+	if not snapshot.is_initialized or snapshot.commits.is_empty():
+		return true
+	return file_reader.is_valid() and _read_text(file_reader, path) == null
+
+
+## modifier content: ทุกไฟล์ต้องอ่านได้ มีทุกคำใน has และไม่มีคำใดใน lacks
+static func _content_matches(content: Variant, file_reader: Callable) -> bool:
+	if not (content is Dictionary):
+		return false
+	for path in (content as Dictionary).keys():
+		var text: Variant = _read_text(file_reader, str(path))
+		var rule: Variant = content[path]
+		if text == null or not (rule is Dictionary):
+			return false
+		for word in (rule as Dictionary).get("has", []):
+			if not (text as String).contains(str(word)):
+				return false
+		for word in (rule as Dictionary).get("lacks", []):
+			if (text as String).contains(str(word)):
+				return false
+	return true
+
+
+## อ่านไฟล์ผ่าน file_reader: คืน String หรือ null (ไม่มี reader / ไม่มีไฟล์ / อ่านไม่ได้)
+static func _read_text(file_reader: Callable, path: String) -> Variant:
+	if not file_reader.is_valid():
+		return null
+	var value: Variant = file_reader.call(path)
+	return value if value is String else null
+
+
+## จำนวนหน้าประวัติที่ไปถึงได้จาก commit นี้ (ตัวเอง + บรรพบุรุษทั้งหมดที่อยู่ใน snapshot)
+static func _history_length(snapshot: GitRepositorySnapshot, commit_id: String) -> int:
+	var by_id := {}
+	for commit in snapshot.commits:
+		by_id[commit.id] = commit
+	var seen := {}
+	var pending: Array[String] = [commit_id]
+	while not pending.is_empty():
+		var id: String = pending.pop_back()
+		if seen.has(id) or not by_id.has(id):
+			continue
+		seen[id] = true
+		pending.append_array((by_id[id] as GitCommitNode).parent_ids)
+	return seen.size()
 
 
 static func head_commit(snapshot: GitRepositorySnapshot) -> GitCommitNode:

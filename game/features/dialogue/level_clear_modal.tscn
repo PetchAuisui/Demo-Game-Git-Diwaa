@@ -305,32 +305,6 @@ theme_override_fonts/font = SubResource("FontVariation_modal_bold")
 theme_override_font_sizes/font_size = 20
 text = "+30"
 
-[node name="Line3" type="ColorRect" parent="WindowPanel/VBoxMain/Margin/VBox/ScorePanel/VBoxScore"]
-custom_minimum_size = Vector2(0, 1)
-layout_mode = 2
-color = Color(0.85, 0.82, 0.77, 1)
-
-[node name="Row4" type="HBoxContainer" parent="WindowPanel/VBoxMain/Margin/VBox/ScorePanel/VBoxScore"]
-layout_mode = 2
-
-[node name="Label" type="Label" parent="WindowPanel/VBoxMain/Margin/VBox/ScorePanel/VBoxScore/Row4"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.2, 0.2, 0.2, 1)
-theme_override_fonts/font = SubResource("FontVariation_modal_reg")
-theme_override_font_sizes/font_size = 20
-text = "รางวัลที่ได้รับ"
-
-[node name="Spacer" type="Control" parent="WindowPanel/VBoxMain/Margin/VBox/ScorePanel/VBoxScore/Row4"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="Value" type="Label" parent="WindowPanel/VBoxMain/Margin/VBox/ScorePanel/VBoxScore/Row4"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.76, 0.52, 0.10, 1)
-theme_override_fonts/font = SubResource("FontVariation_modal_bold")
-theme_override_font_sizes/font_size = 20
-text = "15 เหรียญ"
-
 [node name="KeywordPanel" type="PanelContainer" parent="WindowPanel/VBoxMain/Margin/VBox"]
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_keyword_panel")

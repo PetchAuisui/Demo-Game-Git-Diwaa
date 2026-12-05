@@ -1,7 +1,7 @@
 class_name FragmentCeremony
 extends Control
 ## ฉากรับเศษคัมภีร์: ลำแสงทองพุ่งลงกลางจอ เศษคริสตัลลอยขึ้น ข้อความของปรมาจารย์ค่อย ๆ ปรากฏ
-## แล้วช่องเก็บเศษ 12 ช่องสว่างขึ้นทีละช่องจนถึงชิ้นใหม่ — คลิกที่ไหนก็ได้ หรือรอสักครู่เพื่อปิด
+## แล้วช่องเก็บเศษ (FragmentLedger.TOTAL ช่อง) สว่างขึ้นทีละช่องจนถึงชิ้นใหม่ — คลิกที่ไหนก็ได้ หรือรอสักครู่เพื่อปิด
 ## ไม่เปลี่ยนเนื้อเรื่อง: ข้อความมาจาก FragmentLedger ซึ่งเทสต์ผูกไว้กับไฟล์ด่าน
 
 signal finished
@@ -101,7 +101,8 @@ func _run() -> void:
 	text.tween_callback(_close)
 
 
-## ช่องเก็บเศษ 12 ช่อง: ที่มีอยู่แล้วเป็นทอง ชิ้นใหม่กะพริบแล้วติดสว่าง
+## ช่องเก็บเศษ FragmentLedger.TOTAL ช่อง: ที่มีอยู่แล้วเป็นทอง ชิ้นใหม่กะพริบแล้วติดสว่าง
+## แถวขยายออกสองข้างจากกลางจอ จึงอยู่กึ่งกลางเสมอแม้ช่องรวมกว้างกว่า offset ตั้งต้น
 func _build_slots() -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -110,8 +111,9 @@ func _build_slots() -> void:
 	row.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	row.offset_top = -110
 	row.offset_bottom = -80
-	row.offset_left = -300
-	row.offset_right = 300
+	row.offset_left = -360
+	row.offset_right = 360
+	row.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	add_child(row)
 	for i in FragmentLedger.TOTAL:
 		var slot := ColorRect.new()

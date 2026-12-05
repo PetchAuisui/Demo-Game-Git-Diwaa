@@ -104,5 +104,8 @@ static func delete_recursive(path: String) -> void:
 		if dir_exists(child_path) and not is_symlink(child_path):
 			delete_recursive(child_path)
 		else:
+			# Git for Windows ตั้งไฟล์ object/pack เป็น read-only → ลบไม่ได้จนกว่าจะปลดออก (ไม่แตะเป้าหมายของ symlink)
+			if is_windows() and not is_symlink(child_path):
+				FileAccess.set_read_only_attribute(child_path, false)
 			DirAccess.remove_absolute(child_path)
 	DirAccess.remove_absolute(path)

@@ -24,11 +24,20 @@ extends RefCounted
 ##   spawns        [{"turn": n, "path", "content", "kind", "name"}] ปรากฏเมื่อถึงการกระทำที่ n
 ##   respawn       true = เศษที่สลายจะก่อตัวใหม่ในการกระทำถัดไป (เสียหัวใจแทนการแพ้ทันที)
 ##   phantoms      ["ghost"] ชื่อ branch ผีที่ดูดหัวใจทุกคลื่นจนกว่าจะถูกลบ
+##   hidden_dimensions true = ห้องไม่บอกชื่อมิติ (ป้ายรอยแยกเป็น "?", มิติผีบอกแค่จำนวน) จนกว่าผู้เล่นจะสำรวจมิติเอง
+##                 ด้วย git branch / git branch -a|--all / git log ... --all (ค่าเริ่มต้น false = เห็นชื่อตั้งแต่แรก)
 ##   wrong_say     หัวใจที่เสียเมื่อเอ่ยรหัสผิด (ค่าเริ่มต้น 1)
 ##   blind         true = ห้องไม่บอกสถานะของเศษคัมภีร์จนกว่าผู้เล่นจะร่าย git status (ใช้ในด่านหยั่งสถานะ)
-##   needs_tome    true = คลื่นทำร้ายผู้เล่นถ้ายังไม่มีคัมภีร์ (git init / git clone)
+##   needs_tome    คลื่นทำร้ายผู้เล่นถ้าคัมภีร์ยังไม่พร้อมรองรับ (ค่าเริ่มต้น false = ไม่ตรวจ)
+##                 true    = ต้องมีคัมภีร์ (git init / git clone แล้ว) — คัมภีร์ว่างก็นับ
+##                 "pages" = ต้องมีหน้าในคัมภีร์อย่างน้อย 1 หน้า (commit ในเครื่อง) — คัมภีร์ว่างจาก git init ยังไม่นับ
+##   portal        true = ประตูวนสีม่วงบนลานคือประตูมิติที่ยังหลับ — git init ปลุกประตูเป็นทอง
+##                 คัมภีร์ลอยออกมาลงแท่น แล้วเวลเดินเข้าสู่มิติแรก (main) · ไม่มี wave_every = ลานไม่มีภัย
+##                 มี wave_every ด้วย = ประตูที่หลับพ่นภูตและคลื่นออกมา (ใช้คู่กับ needs_tome) จนกว่าคัมภีร์จะถือกำเนิด
 ##   sync_required true = คลื่นทำร้ายถ้าคัมภีร์ไม่ตรงกับคลังเวทกลาง (ยังไม่ผูก / ตามหลัง / นำหน้า) → pull / push
 ##   cursed        [paths] ของที่ถูกสาปไว้ตั้งแต่เริ่ม (ให้ห้องแสดงว่าถูกสาป)
+##   sealed        [paths] ของที่ถูกผนึก: ยังอยู่ในห้อง (ผู้เล่นเห็นว่ามีบางอย่างอยู่บนผ้าปู/แท่น) แต่หยิบอ่านด้วยตาไม่ได้
+##                 ห้องบอก SEALED_TEXT แทนเนื้อหา — ต้องร่ายคาถาเทียบรอยจึงรู้ว่าเขียนอะไร (เช่น นามแท้ที่แอบขึ้นแท่นในชั้น 7)
 ##   forbidden     [{"pattern": regex, "text": ..., "damage": 1}] คาถาที่โลกลงโทษทันทีเมื่อร่าย
 ##                 (เช่น คลี่ม้วนประวัติทั้งม้วนแทนที่จะดูแค่ไม่กี่บันทึก) — สอนให้เลือกรูปแบบคาถาที่ใช่
 ##   max_commits   คัมภีร์รับการจารึกได้ไม่เกินจำนวนนี้ ถ้าเกิน คลื่นทุกครั้งดูดพลัง (สอน commit --amend / merge --abort)
@@ -43,6 +52,10 @@ extends RefCounted
 ## คำสาปบนแท่นเตรียมตอนคลื่นมา: โล่แท่นแตกและเสียหัวใจ (สอนให้เลือกของขึ้นแท่นเอง)
 
 const CORRUPTED_TEXT := "[ถูกสาป] อักขระบนแผ่นนี้ถูกพลังโกลาหลกัดกินจนอ่านไม่ออก — คัมภีร์ยังจำฉบับเดิมไว้\n"
+## ข้อความในห้องเมื่อหยิบของที่ถูกผนึก (sealed) — แทนเนื้อหา ไม่มีอักขระของจริงหลุดออกมา
+const SEALED_TEXT := "อักขระถูกผนึก อ่านด้วยตาไม่ได้ — ต้องเทียบรอยบนแท่นกับคัมภีร์"
+## คาถาสำรวจมิติที่เปิดเผยชื่อมิติในห้อง hidden_dimensions
+const REVEAL_DIMENSIONS := ["^git\\s+branch(\\s+(-a|--all))?\\s*$", "^git\\s+log\\b.*--all"]
 const STATE_DESK := "desk"         # untracked หรือแก้ไขแต่ยังไม่ขึ้นแท่น
 const STATE_ALTAR := "altar"       # staged
 const STATE_TOME := "tome"         # จารึกแล้วและไม่มีการแก้ค้าง
@@ -71,6 +84,12 @@ var blind := false
 var revealed := false
 var wrong_say_damage := 1
 var needs_tome := false
+## needs_tome: "pages" — คัมภีร์ต้องมีหน้า (commit ในเครื่อง) อย่างน้อย 1 หน้า ไม่ใช่แค่มีคัมภีร์
+var tome_needs_pages := false
+var portal := false
+## hidden_dimensions: ห้องซ่อนชื่อมิติจนกว่าผู้เล่นจะสำรวจมิติ (dimensions_revealed = true แล้วไม่ซ่อนอีก)
+var hidden_dimensions := false
+var dimensions_revealed := true
 var sync_required := false
 var essential: Array[String] = []
 var forbidden: Array[Dictionary] = []
@@ -91,12 +110,16 @@ var spawns: Array[Dictionary] = []
 var phantoms: Array[String] = []
 var _pending_respawn: Array[Dictionary] = []
 var _contents: Dictionary = {}
+## path ที่ถูกผนึก (คีย์ "sealed") — เห็นในห้องแต่หยิบอ่านไม่ได้
+var sealed: Dictionary = {}
 ## path ที่คลื่นสาปไว้และยังไม่ถูกฟื้นคืน
 var _corrupted: Dictionary = {}
 ## สิ่งที่ห้องเห็นจาก snapshot ล่าสุด (อัปเดตใน describe) — ใช้วาดลานโกลาหลเท่านั้น ไม่มีผลต่อกฎ
 var active_phantoms: Array[String] = []
 var sync_text := ""
 var has_tome := false
+## คัมภีร์ผ่านเงื่อนไข needs_tome แล้วหรือยัง (true = มีคัมภีร์ · "pages" = มีหน้าแล้ว)
+var tome_ready := false
 var page_count := 0
 var branch_names: Array[String] = []
 var current_branch := ""
@@ -114,10 +137,21 @@ static func from_config(config: Dictionary) -> RoomGame:
 	game.respawn = bool(config.get("respawn", false))
 	game.blind = bool(config.get("blind", false))
 	game.wrong_say_damage = int(config.get("wrong_say", 1))
-	game.needs_tome = bool(config.get("needs_tome", false))
+	# needs_tome: true = ต้องมีคัมภีร์ · "pages" = ต้องมี commit ในเครื่องอย่างน้อย 1 · ไม่ระบุ/ค่าอื่น = ไม่ตรวจ
+	var tome_rule: Variant = config.get("needs_tome", false)
+	game.tome_needs_pages = tome_rule is String and tome_rule == "pages"
+	game.needs_tome = game.tome_needs_pages or (tome_rule is bool and tome_rule)
+	# portal: ประตูมิติที่หลับ (ใช้ร่วมกับ wave_every ได้ — ประตูพ่นคลื่นจนกว่าคัมภีร์จะถือกำเนิด)
+	game.portal = bool(config.get("portal", false))
+	# hidden_dimensions: ซ่อนชื่อมิติจนกว่าจะร่าย git branch [-a|--all] หรือ git log ... --all (ไม่ระบุ = เห็นชื่อเลย)
+	game.hidden_dimensions = bool(config.get("hidden_dimensions", false))
+	game.dimensions_revealed = not game.hidden_dimensions
 	game.sync_required = bool(config.get("sync_required", false))
 	for path in config.get("cursed", []):
 		game._corrupted[str(path)] = true
+	# sealed: ของที่หยิบอ่านด้วยตาไม่ได้ (ยังแสดงในห้อง) — ไม่ระบุ = อ่านได้ทุกแผ่น
+	for path in config.get("sealed", []):
+		game.sealed[str(path)] = true
 	for path in config.get("essential", []):
 		game.essential.append(str(path))
 	game.items = (config.get("items", {}) as Dictionary).duplicate(true)
@@ -266,6 +300,8 @@ func on_turn(snapshot: GitRepositorySnapshot, command: String = "") -> Dictionar
 	var tokens := LevelMission.tokenize(command)
 	if tokens.size() >= 2 and tokens[0] == "git" and tokens[1] == "status":
 		revealed = true
+	if not dimensions_revealed and reveals_dimensions(command):
+		dimensions_revealed = true
 	_resolve_battle(command, events)
 	if is_failed():
 		return {"actions": actions, "events": events, "wave": false}
@@ -315,7 +351,12 @@ func remember_content(path: String, content: String) -> void:
 		_contents[path] = content
 
 
-## สถานะของของแต่ละชิ้นสำหรับวาดห้อง: [{path, kind, name, state}]
+## ของชิ้นนี้ถูกผนึกหรือไม่ (คีย์ "sealed") — ห้องและทางอ่านทุกทางต้องไม่เปิดเนื้อหา
+func is_sealed(path: String) -> bool:
+	return sealed.has(path)
+
+
+## สถานะของของแต่ละชิ้นสำหรับวาดห้อง: [{path, kind, name, state, sealed}]
 ## workspace_paths = ไฟล์ทั้งหมดในพื้นที่ทำงาน (ไฟล์ที่ไม่อยู่ใน status = จารึกแล้วและสะอาด)
 func describe(snapshot: GitRepositorySnapshot, workspace_paths: Array[String]) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -329,7 +370,7 @@ func describe(snapshot: GitRepositorySnapshot, workspace_paths: Array[String]) -
 		var kind := str(item.get("kind", "note"))
 		var state := STATE_DESK
 		if blind and not revealed:
-			result.append({"path": path, "kind": "note", "name": path, "state": STATE_DESK, "hidden": true})
+			result.append({"path": path, "kind": "note", "name": path, "state": STATE_DESK, "hidden": true, "sealed": is_sealed(path)})
 			continue
 		var git := "untracked"
 		if statuses.has(path):
@@ -342,20 +383,21 @@ func describe(snapshot: GitRepositorySnapshot, workspace_paths: Array[String]) -
 			state = STATE_TOME
 			git = "committed"
 		result.append({"path": path, "kind": kind, "name": _name(path), "state": state,
-				"git": git, "label": GIT_LABELS[git], "hidden": blind and not revealed})
+				"git": git, "label": GIT_LABELS[git], "hidden": blind and not revealed, "sealed": is_sealed(path)})
 	return result
 
 
 func _observe(snapshot: GitRepositorySnapshot) -> void:
 	active_phantoms.clear()
 	has_tome = snapshot != null and snapshot.is_initialized
+	tome_ready = tome_satisfied(snapshot)
 	sync_text = sync_drift(snapshot) if sync_required and has_tome else ""
 	page_count = 0
 	branch_names.clear()
 	current_branch = ""
 	if snapshot == null:
 		return
-	page_count = snapshot.commits.size()
+	page_count = local_page_count(snapshot)
 	current_branch = str(snapshot.current_branch) if snapshot.current_branch != null else ""
 	for branch in snapshot.branches:
 		if not SpellEffectDetector._is_remote_branch(snapshot, branch.name):
@@ -363,6 +405,58 @@ func _observe(snapshot: GitRepositorySnapshot) -> void:
 	for phantom in phantoms:
 		if snapshot.branches.any(func(branch: GitBranchInfo) -> bool: return branch.name == phantom):
 			active_phantoms.append(phantom)
+
+
+## คัมภีร์ผ่านเงื่อนไข needs_tome หรือยัง: true = มี repo แล้ว (init / clone) · "pages" = มี commit ในเครื่องแล้ว
+## (repo ว่างจาก git init = ยังไม่มีหน้า) — ใช้ทั้งกฎคลื่นและภาพลานโกลาหล
+func tome_satisfied(snapshot: GitRepositorySnapshot) -> bool:
+	if snapshot == null or not snapshot.is_initialized:
+		return false
+	return local_page_count(snapshot) > 0 if tome_needs_pages else true
+
+
+## จำนวนหน้าในคัมภีร์ของผู้เล่น = commit ที่ไปถึงได้จาก branch ในเครื่อง (และ HEAD)
+## หน้าที่เพิ่งส่องเห็นในคลังด้วย fetch (มีแค่ใน origin/*) ยังไม่นับ เพราะยังไม่ลงคัมภีร์
+static func local_page_count(snapshot: GitRepositorySnapshot) -> int:
+	if snapshot == null or snapshot.commits.is_empty():
+		return 0
+	var parents := {}
+	for commit in snapshot.commits:
+		parents[commit.id] = commit.parent_ids
+	var stack: Array[String] = []
+	for branch in snapshot.branches:
+		if branch.commit_id != null and not SpellEffectDetector._is_remote_branch(snapshot, branch.name):
+			stack.append(str(branch.commit_id))
+	var head := SpellEffectDetector.head_id(snapshot)
+	if not head.is_empty():
+		stack.append(head)
+	var seen := {}
+	while not stack.is_empty():
+		var id: String = stack.pop_back()
+		if seen.has(id) or not parents.has(id):
+			continue
+		seen[id] = true
+		for parent in parents[id]:
+			stack.append(str(parent))
+	return seen.size()
+
+
+## คำสั่งนี้สำรวจมิติทั้งหมดหรือไม่ (git branch, git branch -a/--all, git log ... --all)
+static func reveals_dimensions(command: String) -> bool:
+	for pattern in REVEAL_DIMENSIONS:
+		var regex := RegEx.create_from_string(pattern)
+		if regex != null and regex.is_valid() and regex.search(command.strip_edges()) != null:
+			return true
+	return false
+
+
+## คำบรรยายมิติผีในลาน: ระหว่างซ่อนบอกแค่จำนวน ("" = ไม่มีมิติผีเหลือ)
+func phantom_caption() -> String:
+	if active_phantoms.is_empty():
+		return ""
+	if not dimensions_revealed:
+		return "มิติผี %d ตนดูดพลัง…" % active_phantoms.size()
+	return "มิติผี %s ดูดพลังทุกคลื่น" % ", ".join(active_phantoms)
 
 
 ## จำนวนของที่คลื่นลูกหน้าจะทำร้าย (สำหรับบอกผู้เล่นว่าภูตกำลังเล็งอะไร) — items มาจาก describe()
@@ -378,7 +472,7 @@ func threat_count(described: Array[Dictionary]) -> int:
 				count += 1
 			elif state == STATE_ALTAR and safe_mode != "staged":
 				count += 1
-	if needs_tome and not has_tome:
+	if needs_tome and not tome_ready:
 		count += 1
 	if not sync_text.is_empty():
 		count += 1
@@ -410,8 +504,11 @@ static func classify(status: GitFileStatus) -> String:
 
 func _resolve_wave(snapshot: GitRepositorySnapshot, actions: Array[Dictionary], events: Array[Dictionary]) -> void:
 	events.append({"type": "wave", "text": "คลื่นโกลาหลซัดเข้ามา!"})
-	if needs_tome and (snapshot == null or not snapshot.is_initialized):
-		_damage(1, events, "ไม่มีคัมภีร์รองรับพลัง คลื่นซัดเข้าใส่นายเต็ม ๆ!")
+	if needs_tome and not tome_satisfied(snapshot):
+		if snapshot != null and snapshot.is_initialized:
+			_damage(1, events, "คัมภีร์ว่างเปล่ายังไม่มีหน้ารองรับพลัง คลื่นซัดเข้าใส่นายเต็ม ๆ!")
+		else:
+			_damage(1, events, "ไม่มีคัมภีร์รองรับพลัง คลื่นซัดเข้าใส่นายเต็ม ๆ!")
 	if sync_required and snapshot != null and snapshot.is_initialized:
 		var drift := sync_drift(snapshot)
 		if not drift.is_empty():
@@ -468,7 +565,8 @@ func _resolve_wave(snapshot: GitRepositorySnapshot, actions: Array[Dictionary], 
 	if snapshot != null:
 		for phantom in phantoms:
 			if snapshot.branches.any(func(branch: GitBranchInfo) -> bool: return branch.name == phantom):
-				_damage(1, events, "มิติผี '%s' ดูดพลังของนาย!" % phantom)
+				# ห้อง hidden_dimensions: ไม่เผยชื่อมิติผีจนกว่าผู้เล่นจะสำรวจมิติเอง
+				_damage(1, events, "มิติผี '%s' ดูดพลังของนาย!" % phantom if dimensions_revealed else "มิติผีตนหนึ่งดูดพลังของนาย!")
 
 
 ## คำอธิบายว่าคัมภีร์ไม่ตรงกับคลังเวทอย่างไร ("" = ตรงกันแล้ว)

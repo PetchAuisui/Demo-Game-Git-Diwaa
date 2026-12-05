@@ -21,7 +21,8 @@ enum Kind {
 	DIMENSIONS_MERGED,
 	DIMENSION_CLASH, # conflict
 	PORTAL_SEND,     # push
-	PORTAL_RECEIVE,  # pull / fetch นำ commit ใหม่มา
+	PORTAL_RECEIVE,  # pull นำ commit ใหม่ลงคัมภีร์ (branch ในเครื่องขยับ)
+	PORTAL_PEEK,     # fetch เห็น commit ใหม่ในคลัง (origin/* ขยับ) แต่คัมภีร์และผ้าปูยังไม่เปลี่ยน
 	FIZZLE,          # คำสั่งล้มเหลว / ถูกปฏิเสธ
 }
 
@@ -42,6 +43,7 @@ const TITLES := {
 	Kind.DIMENSION_CLASH: "มิติปะทะกัน!",
 	Kind.PORTAL_SEND: "ส่งผ่านประตูสู่คลังเวท",
 	Kind.PORTAL_RECEIVE: "ความรู้ไหลมาจากคลังเวท",
+	Kind.PORTAL_PEEK: "หน้าใหม่ลอยรออยู่ที่ประตูคลัง",
 	Kind.FIZZLE: "คาถาไม่ตอบสนอง",
 }
 
@@ -55,7 +57,7 @@ const MEANINGS := {
 	Kind.FROM_ALTAR: "นำออกจาก staging area",
 	Kind.INSCRIBED: "สร้าง commit ใหม่",
 	Kind.TIME_REWIND: "ย้าย HEAD กลับไป commit ก่อนหน้า",
-	Kind.CURSE_LIFTED: "คืนไฟล์กลับเป็นแบบที่ commit ไว้",
+	Kind.CURSE_LIFTED: "ฟื้นผ้าปูให้เหมือนของบนแท่นเตรียม (ถ้าไม่ได้วางไว้ = เหมือนที่จารึกล่าสุด) รอยบนผ้าปูหายจริง",
 	Kind.DIMENSION_SPLIT: "สร้าง branch ใหม่",
 	Kind.DIMENSION_CLOSED: "ลบ branch",
 	Kind.DIMENSION_STEP: "เปลี่ยน branch",
@@ -63,13 +65,25 @@ const MEANINGS := {
 	Kind.DIMENSION_CLASH: "merge conflict — ต้องแก้ไฟล์เอง",
 	Kind.PORTAL_SEND: "push ขึ้น remote",
 	Kind.PORTAL_RECEIVE: "ได้ commit ใหม่จาก remote",
+	Kind.PORTAL_PEEK: "ส่องคลัง: หน้าใหม่ลอยรออยู่ที่ประตูคลัง แต่คัมภีร์และผ้าปูยังไม่เปลี่ยน",
 	Kind.FIZZLE: "คำสั่งไม่สำเร็จ",
 }
 
 const _OBSERVATIONS := ["status", "log", "diff", "show"]
 
+## ชนิดผลที่ผู้เล่นเห็น "ความหมายจริง" ไปแล้ว (ต่อการเปิดเกมหนึ่งครั้ง) — ป้ายความหมายขึ้นแค่ครั้งแรกของแต่ละคาถา
+## เป็นสะพานเชื่อมอุปมา ครั้งต่อไปเหลือแค่ชื่อผลในโลกเวท (แผน §4.2.1)
+static var _seen_meanings := {}
+
 
 static func detect(before: GitRepositorySnapshot, after: GitRepositorySnapshot,
+		command: String, success: bool) -> Array[Dictionary]:
+	var effects := _detect_effects(before, after, command, success)
+	_apply_first_use_meanings(effects)
+	return effects
+
+
+static func _detect_effects(before: GitRepositorySnapshot, after: GitRepositorySnapshot,
 		command: String, success: bool) -> Array[Dictionary]:
 	var effects: Array[Dictionary] = []
 	var tokens := LevelMission.tokenize(command)
@@ -104,6 +118,21 @@ static func detect(before: GitRepositorySnapshot, after: GitRepositorySnapshot,
 	return effects
 
 
+## ครั้งแรกที่ผลชนิดหนึ่งเกิดขึ้นคงป้ายความหมายไว้ ครั้งต่อ ๆ ไปล้าง "meaning" เป็นค่าว่าง (ฟิลด์ยังอยู่เสมอ)
+static func _apply_first_use_meanings(effects: Array[Dictionary]) -> void:
+	for effect in effects:
+		var kind: int = effect["kind"]
+		if _seen_meanings.has(kind):
+			effect["meaning"] = ""
+		else:
+			_seen_meanings[kind] = true
+
+
+## ล้างความจำว่าเห็นความหมายคาถาใดไปแล้ว (ใช้ในเทสต์ หรือเมื่อต้องการให้ป้ายความหมายขึ้นใหม่)
+static func reset_seen_meanings() -> void:
+	_seen_meanings.clear()
+
+
 static func _detect_repository_changes(before: GitRepositorySnapshot, after: GitRepositorySnapshot,
 		spell: String, effects: Array[Dictionary]) -> void:
 	var before_local := _local_branch_names(before)
@@ -127,7 +156,7 @@ static func _detect_repository_changes(before: GitRepositorySnapshot, after: Git
 		# commit ที่ถูกย้อนผ่านอาจหายจาก log --all หลัง reset จึงต้องใช้ประวัติจากทั้งสอง snapshot
 		if not before_head.is_empty() and is_ancestor([before, after], after_head, before_head):
 			effects.append(_make(Kind.TIME_REWIND, head.subject if head != null else "", "graph"))
-		elif spell in ["pull", "fetch"]:
+		elif spell == "pull":
 			effects.append(_make(Kind.PORTAL_RECEIVE, head.subject if head != null else "", "graph"))
 		elif (head != null and head.parent_ids.size() > 1) or spell == "merge":
 			effects.append(_make(Kind.DIMENSIONS_MERGED, head.subject if head != null else "", "graph"))
@@ -139,9 +168,9 @@ static func _detect_repository_changes(before: GitRepositorySnapshot, after: Git
 
 	if spell == "push" and _remote_refs(before) != _remote_refs(after):
 		effects.append(_make(Kind.PORTAL_SEND, str(after.current_branch), "graph"))
-	elif spell == "fetch" and _remote_refs(before) != _remote_refs(after) \
-			and not effects.any(func(e: Dictionary) -> bool: return e["kind"] == Kind.PORTAL_RECEIVE):
-		effects.append(_make(Kind.PORTAL_RECEIVE, "origin", "graph"))
+	elif spell == "fetch" and _remote_refs(before) != _remote_refs(after):
+		# fetch ขยับแค่ origin/* — หน้าใหม่รออยู่ที่ประตูคลัง คัมภีร์ (branch ในเครื่อง) และผ้าปูไม่เปลี่ยน
+		effects.append(_make(Kind.PORTAL_PEEK, "origin", "graph"))
 
 	if not head_moved and same_branch:
 		var before_staged := _staged(before)
