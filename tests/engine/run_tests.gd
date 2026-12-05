@@ -2518,6 +2518,19 @@ func _t_level_v1_puzzles() -> void:
 		await _level_cast(shortcut, "git commit -m \"หลอมมิติ\"")
 		_check(mission_a.is_complete(), "floor 12 path A: inscribing the steam core clears the floor")
 		shortcut["session"].dispose()
+	# ทางลัด: เริ่มพิธี ถอยกลับ แล้วไปจารึกแกนไอน้ำในมิติ experiment — main ไม่เคยถูกหลอม จึงไม่จบ
+	var elsewhere := await _level_world(12, 1)
+	if not elsewhere.is_empty():
+		var mission_x: LevelMission = elsewhere["mission"]
+		await _level_cast(elsewhere, "git merge experiment")
+		await _level_cast(elsewhere, "git reset --hard")
+		await _level_cast(elsewhere, "git switch experiment")
+		await _level_cast(elsewhere, "write altar-core.txt แกนแท่นบูชา: ไอน้ำ")
+		await _level_cast(elsewhere, "git add altar-core.txt")
+		await _level_cast(elsewhere, "git commit -m \"exp\"")
+		await _level_cast(elsewhere, "git status")
+		_check(not mission_x.is_done("seal") and not mission_x.is_complete(), "floor 12: inscribing the steam core in experiment without merging into main does not clear")
+		elsewhere["session"].dispose()
 	var steam := await _play_level(12, 1, ["git merge experiment", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""])
 	_check(steam["mission"].is_complete() and steam["room"].hearts == 3,
 			"floor 12: the intended merge clears with full hearts (hearts %d)" % steam["room"].hearts)
