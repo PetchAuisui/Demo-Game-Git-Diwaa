@@ -21,6 +21,9 @@ extends RefCounted
 ##             | not_committed   paths: [..]          ไฟล์ใน paths ไม่ได้อยู่ในคัมภีร์ (ยังไร้ตรา / แค่อยู่บนแท่น / ไม่มีอยู่)
 ##             | branch_absent   branch | branches: [..]  ไม่มี branch ชื่อนี้แล้ว (branches = ทุกชื่อในรายการต้องหาย ใช้ร่วมกับ branch ได้)
 ##             | has_conflict                         มีไฟล์ที่มิติปะทะ (merge conflict) อยู่
+##             | resolved                             มีคัมภีร์และไม่มีไฟล์ใดค้างการปะทะแล้ว (นิเสธของ has_conflict)
+##                                                    ปิดการปะทะด้วยการวางขึ้นแท่น หรือจารึกทุกสิ่งที่คัมภีร์รู้จักทีเดียว (-am) ก็ผ่าน
+##                                                    ใช้คู่กับ content เพื่อตัดสินว่าเนื้อหาที่ปิดการปะทะตรงกฎ
 ##             | in_sync         upstream (ไม่บังคับ)   branch ปัจจุบันผูกกับคลังเวทและตรงกับฝั่งคลังพอดี
 ##             | fetched         count                กิ่งปัจจุบันผูกคลังเวทแล้ว และกิ่งฝั่งคลังในเครื่อง (เช่น origin/main)
 ##                                                    มีหน้าประวัติ (ตัวเอง + บรรพบุรุษ) ≥ count — ผ่านทั้งหลัง fetch และหลัง pull
@@ -486,6 +489,10 @@ static func evaluate_state(objective: Dictionary, snapshot: GitRepositorySnapsho
 			return false
 		"has_conflict":
 			return snapshot.files.any(func(file: GitFileStatus) -> bool:
+				return file.index_state == GitFileState.UNMERGED or file.working_tree_state == GitFileState.UNMERGED)
+		"resolved":
+			# นิเสธของ has_conflict: ไม่มีไฟล์ใดค้างสถานะปะทะ (UNMERGED) ทั้งฝั่งแท่นและฝั่งผ้าปู
+			return snapshot.is_initialized and not snapshot.files.any(func(file: GitFileStatus) -> bool:
 				return file.index_state == GitFileState.UNMERGED or file.working_tree_state == GitFileState.UNMERGED)
 		"branch_exists":
 			var wanted := str(objective.get("branch", ""))

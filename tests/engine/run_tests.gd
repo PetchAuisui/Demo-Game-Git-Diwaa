@@ -1092,6 +1092,9 @@ const SOLUTIONS := [
 	[12, 1, ["git merge experiment", "git add altar-core.txt", "git commit -m \"หลอม\"", "cat altar-core.txt", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""]],
 	# ทาง A: วางรอยปะทะขึ้นแท่น แก้แกนบนผ้าปูแล้วจารึกโดยไม่วางซ้ำ — วางแกนที่แก้ขึ้นแท่นแล้วจารึกอีกครั้งก็จบ
 	[12, 1, ["git merge experiment", "git status", "git add altar-core.txt", "cat altar-core.txt", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git commit -m \"หลอม\"", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""]],
+	# ทาง C: แก้แกนบนผ้าปูแล้วจารึกทุกสิ่งที่คัมภีร์รู้จักในคาถาเดียว (-am จากชั้น 5) — Git ปิดพิธีหลอมได้ ตัดสินและจารึกพร้อมกัน
+	[12, 1, ["git merge experiment", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git commit -am \"หลอม\""]],
+	[12, 1, ["git merge experiment", "cat altar-core.txt", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git commit -am \"หลอม\""]],
 	[13, 1, ["git clone https://magic-vault.com/user/light-tome.git", "git remote -v"]],
 	[14, 1, ["git fetch", "git log --all --oneline", "say aster"]],
 	[14, 2, ["git pull"]],
@@ -2534,6 +2537,57 @@ func _t_level_v1_puzzles() -> void:
 	var steam := await _play_level(12, 1, ["git merge experiment", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""])
 	_check(steam["mission"].is_complete() and steam["room"].hearts == 3,
 			"floor 12: the intended merge clears with full hearts (hearts %d)" % steam["room"].hearts)
+	# check resolved = นิเสธของ has_conflict: คัมภีร์มีอยู่และไม่มีไฟล์ใดค้างการปะทะ (UNMERGED ทั้งฝั่งแท่นหรือฝั่งผ้าปู)
+	var resolved := {"check": "resolved"}
+	var calm_files: Array[GitFileStatus] = [GitFileStatus.new("altar-core.txt", GitFileState.MODIFIED, GitFileState.MODIFIED)]
+	var clash_index: Array[GitFileStatus] = [GitFileStatus.new("key-moon.txt", GitFileState.ADDED),
+			GitFileStatus.new("altar-core.txt", GitFileState.UNMERGED, GitFileState.UNMERGED)]
+	var clash_tree: Array[GitFileStatus] = [GitFileStatus.new("altar-core.txt", GitFileState.UNCHANGED, GitFileState.UNMERGED)]
+	_check(not LevelMission.evaluate_state(resolved, GitRepositorySnapshot.new(false)), "resolved: no tome yet is not a resolved merge")
+	_check(LevelMission.evaluate_state(resolved, GitRepositorySnapshot.new(true, "main")), "resolved: a clean tome has no clash")
+	_check(LevelMission.evaluate_state(resolved, GitRepositorySnapshot.new(true, "main", calm_files)), "resolved: changed files are not a clash")
+	_check(not LevelMission.evaluate_state(resolved, GitRepositorySnapshot.new(true, "main", clash_index)), "resolved: an unmerged file is a clash")
+	_check(not LevelMission.evaluate_state(resolved, GitRepositorySnapshot.new(true, "main", clash_tree)), "resolved: an unmerged working tree is a clash")
+	# ทาง C (F1): แก้แกนบนผ้าปูแล้วจารึกทุกสิ่งที่คัมภีร์รู้จักในคาถาเดียว (-am) — Git ปิดพิธีหลอมด้วยหน้าหลอมรวม
+	# เป้าหมายตัดสินและจารึกต้องผ่านพร้อมกันในการกระทำนั้น ไม่ค้างรอการวางขึ้นแท่นที่ไม่มีวันเกิดขึ้นอีก
+	var all_at_once := await _level_world(12, 1)
+	if not all_at_once.is_empty():
+		var mission_c: LevelMission = all_at_once["mission"]
+		var session_c: GitGameSession = all_at_once["session"]
+		# ก่อนหลอม: ไม่มีการปะทะ แต่แกนใน main คือน้ำแข็ง (ไม่ตรงกฎ) — judge ผ่านไม่ได้แม้ไม่นับลำดับเรื่อง
+		var before_merge := await session_c.inspect()
+		_check(LevelMission.evaluate_state(resolved, before_merge), "resolved: main before the merge has no clash")
+		_check(not LevelMission.evaluate_state(mission_c.objective("judge"), before_merge, mission_c.file_reader),
+				"floor 12: before the merge the core on main breaks the rule, so judge cannot pass")
+		await _level_cast(all_at_once, "git merge experiment")
+		_check(mission_c.is_done("ritual"), "floor 12 path C: the merge starts the clash")
+		_check(not LevelMission.evaluate_state(resolved, await session_c.inspect()), "resolved: the clashing core is unmerged in a real merge")
+		await _level_cast(all_at_once, "write altar-core.txt แกนแท่นบูชา: ไอน้ำ")
+		await _level_cast(all_at_once, "git status")
+		_check(not mission_c.is_done("judge"), "floor 12 path C: fixing the core on the cloth alone does not end the clash")
+		var concluded := await _level_cast(all_at_once, "git commit -am \"หลอม\"")
+		_check(concluded.success, "floor 12 path C: git concludes the merge with -am: " + concluded.output)
+		var merged := await session_c.inspect()
+		_check(LevelMission.evaluate_state({"check": "merge_commit"}, merged), "floor 12 path C: the inscription is a real merge page")
+		_check(LevelMission.evaluate_state(resolved, merged), "resolved: the concluded merge has no clash left")
+		_check(mission_c.is_done("judge") and mission_c.is_done("seal") and mission_c.is_complete(),
+				"floor 12 path C: inscribing everything the tome knows with the steam core clears the floor (done %d)" % mission_c.done_count())
+		session_c.dispose()
+	# -am ทั้งที่แกนยังมีรอยปะทะ: Git ยอมจารึก แต่ไม่ใช่การตัดสิน — แก้แกนแล้วจารึกด้วย -am อีกครั้งก็จบ
+	var marked_all := await _level_world(12, 1)
+	if not marked_all.is_empty():
+		var mission_m: LevelMission = marked_all["mission"]
+		await _level_cast(marked_all, "git merge experiment")
+		var rushed := await _level_cast(marked_all, "git commit -am \"หลอม\"")
+		_check(rushed.success, "floor 12: git lets -am inscribe the marked core: " + rushed.output)
+		_check(not mission_m.is_done("judge") and not mission_m.is_done("seal"), "floor 12: a merge inscribed with <<<<<<< by -am is neither judged nor sealed")
+		await _level_cast(marked_all, "write altar-core.txt แกนแท่นบูชา: ไอน้ำ")
+		await _level_cast(marked_all, "git commit -am \"หลอมมิติ\"")
+		_check(mission_m.is_complete(), "floor 12: fixing the core and inscribing again with -am clears the floor")
+		marked_all["session"].dispose()
+	var steam_all := await _play_level(12, 1, ["git merge experiment", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git commit -am \"หลอม\""])
+	_check(steam_all["mission"].is_complete() and steam_all["room"].hearts == 3,
+			"floor 12 path C: concluding the merge with -am clears with full hearts (hearts %d)" % steam_all["room"].hearts)
 
 	# ชั้น 13: สร้างคัมภีร์ว่างก่อนคัดลอก = clone ทับไม่ได้ (ต้องเริ่มขั้นใหม่) และคัมภีร์ว่างไม่รองรับคลื่น
 	_equal(["terminal"], Array(LevelMission.create(13, 1).panels))
