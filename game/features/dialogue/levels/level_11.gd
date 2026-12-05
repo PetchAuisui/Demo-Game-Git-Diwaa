@@ -14,7 +14,7 @@ static func get_data() -> Dictionary:
 		"time_limit": 80.0,
 		"max_score": 200,
 		"commands": ["git switch"],
-		"clear_keyword": "git switch <มิติ> ย้ายไปอีก branch (ไฟล์เปลี่ยนตาม) · git switch -c <ใหม่> สร้างแล้วย้ายทันที",
+		"clear_keyword": "git switch <มิติ> ย้ายไปอีก branch (ไฟล์ที่จารึกแล้วเปลี่ยนตามมิติ ของที่ยังไม่จารึกติดตัวไปด้วย ถ้ามันจะถูกทับ Git จะไม่ยอมย้าย) · git switch -c <ใหม่> สร้างแล้วย้ายทันที",
 
 		"intro_sequence": [
 			{"speaker": "มิวรา", "text": "ได้ยินไหม… มีเสียงเรียกจากรอยแยกสีฟ้า มิติ experiment ของนาย", "mewla_anim": "talk"},
@@ -26,7 +26,7 @@ static func get_data() -> Dictionary:
 			1: {
 				"title": "ครึ่งกุญแจจันทรา",
 				"story": "ครึ่งกุญแจจันทราอยู่ในมิติ experiment เท่านั้น — ข้ามมิติไปจารึกมันไว้",
-				"panels": ["terminal", "files", "graph"],
+				"panels": ["terminal", "graph"],
 				# ม้วนคาถาที่แจกตอนเริ่มขั้นนี้ (SpellCatalog)
 				"teaches": ["switch", "switch_create"],
 				"setup": Level10Dialogue.BASE + [
@@ -49,7 +49,11 @@ static func get_data() -> Dictionary:
 						"check": "current_branch",
 						"branch": "experiment",
 						"world": "โลกรอบตัวกระพริบเป็นสีฟ้า… ครึ่งกุญแจจันทราค่อย ๆ ก่อตัวบนผ้าปู",
-						"hint": "คาถาประตูมิติคือ switch: git switch experiment",
+						"hints": [
+							"ครึ่งกุญแจก่อตัวได้แค่ในมิติ experiment ไม่ใช่มิติที่นายยืนอยู่",
+							"คาถาประตูมิติ ตามด้วยชื่อมิติที่จะก้าวไป",
+							"git switch experiment"
+						],
 						"spawn": [{"write": "key-moon.txt", "content": "ครึ่งกุญแจจันทรา ☾\n"}]
 					},
 					{
@@ -59,8 +63,16 @@ static func get_data() -> Dictionary:
 						"type": "state",
 						"check": "committed",
 						"paths": ["key-moon.txt"],
+						# ต้องจารึกขณะยืนอยู่ในมิติ experiment — ของที่ยังไม่จารึกติดตัวข้ามมิติได้ แต่จารึกที่ main ไม่นับ
+						"on_branch": "experiment",
+						# ครึ่งกุญแจต้องอยู่จริงในมิตินี้ (ไม่ใช่หายไปกับคลื่น หรือจารึกไว้ที่ main แล้วเดินข้ามมา)
+						"content": {"key-moon.txt": {"has": ["ครึ่งกุญแจจันทรา"]}},
 						"world": "ครึ่งกุญแจถูกจารึกลงคัมภีร์ของมิติ experiment",
-						"hint": "add แล้ว commit ตามปกติ — การจารึกจะอยู่ในมิติที่นายยืนอยู่"
+						"hints": [
+							"ครึ่งกุญแจยังไร้ตรา คลื่นจะกวาดมันไป — และมันต้องอยู่ในมิติ experiment",
+							"คาถาวางขึ้นแท่น แล้วคาถาจารึก ขณะยืนอยู่ในมิติ experiment",
+							"git add key-moon.txt แล้ว git commit -m \"ครึ่งกุญแจจันทรา\" (ขณะอยู่ในมิติ experiment)"
+						]
 					},
 					{
 						"id": "back",
@@ -70,11 +82,15 @@ static func get_data() -> Dictionary:
 						"check": "current_branch",
 						"branch": "main",
 						"world": "ครึ่งกุญแจหายไปจากผ้าปู! — ไม่ได้หายจริง มันอยู่ในมิติ experiment แต่ละมิติมีโลกของตัวเอง",
-						"hint": "git switch main"
+						"hints": [
+							"ครึ่งกุญแจถูกจารึกแล้ว — กลับไปดูมิติหลักว่าโลกที่นั่นเป็นอย่างไร",
+							"คาถาประตูมิติ ก้าวกลับมิติหลัก",
+							"git switch main"
+						]
 					},
 					{
 						"id": "new_dimension",
-						"text": "เปิดมิติใหม่ชื่อ trial และก้าวเข้าไปในคาถาเดียว",
+						"text": "ประตูมิติหลบภัยเปิดได้เฉพาะคาถาที่แยกมิติแล้วก้าวผ่านในคราวเดียว — เปิดมิติ trial แล้วก้าวเข้าไปทันที",
 						"short": "เปิดและเข้ามิติ trial ในคาถาเดียว",
 						"type": "state",
 						"check": "current_branch",
@@ -82,7 +98,11 @@ static func get_data() -> Dictionary:
 						"spell": "switch",
 						"flags": ["-c"],
 						"world": "ได้รับเศษคัมภีร์ชิ้นที่ 8: \"จงกล้าลองในโลกคู่ขนาน\"",
-						"hint": "switch มีตัวเลือก -c (create): git switch -c trial"
+						"hints": [
+							"ประตูหลบภัยปิดทันทีถ้านายแยกมิติแล้วค่อยก้าวทีหลัง",
+							"คาถาเปิดประตูมิติใหม่ — แยกมิติและก้าวเข้าไปในคาถาเดียว",
+							"git switch -c trial"
+						]
 					}
 				],
 				"success_text": "ได้รับเศษคัมภีร์ชิ้นที่ 8!"
@@ -90,7 +110,7 @@ static func get_data() -> Dictionary:
 		},
 
 		"outro_sequence": [
-			{"speaker": "มิวรา", "text": "switch -c = branch + switch ในคาถาเดียว นักเวทขี้เกียจชอบใช้", "mewla_anim": "talk"},
+			{"speaker": "มิวรา", "text": "เปิดประตูมิติใหม่ = แยกมิติ + ก้าวผ่านประตู ในคาถาเดียว นักเวทขี้เกียจชอบใช้", "mewla_anim": "talk"},
 			{"speaker": "เวล", "text": "แต่ครึ่งกุญแจยังติดอยู่ในอีกมิติ… ประตูชั้นบนต้องใช้กุญแจทั้งดวงแน่ ๆ", "mewla_anim": "idle"},
 			{"speaker": "มิวรา", "text": "งั้นเราก็ต้องหลอมสองมิติเข้าด้วยกัน", "mewla_anim": "success"}
 		]
