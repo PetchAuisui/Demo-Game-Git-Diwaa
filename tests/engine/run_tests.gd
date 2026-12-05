@@ -1035,7 +1035,10 @@ func _play_level(level: int, step: int, commands: Array[String]) -> Dictionary:
 			command = command.replace("{answer}", str(answers.back()) if not answers.is_empty() else "?")
 		var expected_say := mission.expects_say()
 		var before := mission.done_count()
-		var done := mission.on_command(command, success, output, await session.inspect())
+		# บันทึกในผ้าปูเวทไม่ส่งให้ภารกิจตัดสิน (ในเกมแค่รีเฟรชสถานะและเดินห้อง)
+		var done: Array[String] = []
+		if not command.begins_with("write "):
+			done = mission.on_command(command, success, output, await session.inspect())
 		if room != null:
 			for done_id in done:
 				room.on_objective_done(mission.objective(done_id), command, mission.is_complete())
@@ -1082,6 +1085,12 @@ const SOLUTIONS := [
 	[11, 1, ["git switch experiment", "git add key-moon.txt", "git commit -m \"ครึ่งกุญแจจันทรา\"", "git switch main", "git switch -c trial"]],
 	# write = แก้ไฟล์ในแผงผ้าปูเวท (ในเกมไม่ใช่คำสั่งของวงร่ายเวท) — แกนต้องตรงกฎในคำจารึกแรก: ไอน้ำ
 	[12, 1, ["git merge experiment", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""]],
+	# ในเกมการเปิดแกนในผ้าปูเวทก็เป็นหนึ่งจังหวะของห้อง (cat) — คลื่นลูกแรกมาตอนวางขึ้นแท่น แต่ของบนแท่นปลอดภัย
+	[12, 1, ["git merge experiment", "cat altar-core.txt", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""]],
+	# ทาง B: จารึกรอยปะทะไปก่อน แล้วเปิดแกน แก้ วางขึ้นแท่น จารึกซ้ำ — จบได้โดยไม่ต้องเริ่มขั้นใหม่
+	[12, 1, ["git merge experiment", "git add altar-core.txt", "git commit -m \"หลอม\"", "cat altar-core.txt", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""]],
+	# ทาง A: วางรอยปะทะขึ้นแท่น แก้แกนบนผ้าปูแล้วจารึกโดยไม่วางซ้ำ — วางแกนที่แก้ขึ้นแท่นแล้วจารึกอีกครั้งก็จบ
+	[12, 1, ["git merge experiment", "git status", "git add altar-core.txt", "cat altar-core.txt", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git commit -m \"หลอม\"", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""]],
 	[13, 1, ["git clone https://magic-vault.com/user/light-tome.git", "git remote -v"]],
 	[14, 1, ["git fetch", "git log --all --oneline", "say aster"]],
 	[14, 2, ["git pull"]],
@@ -2258,8 +2267,10 @@ func _level_cast(world: Dictionary, command: String) -> GitCommandResult:
 	var session: GitGameSession = world["session"]
 	var result := GitCommandResult.new(true, 0, "", "")
 	if command.begins_with("write "):
+		# บันทึกในผ้าปูเวทแค่รีเฟรชสถานะ ไม่ส่งให้ภารกิจตัดสิน (เหมือน sandbox_game_view._on_save_file_requested)
 		var parts := command.split(" ", false, 2)
 		session.files.write_all_text(parts[1], parts[2] + "\n")
+		return result
 	elif not command.begins_with("say "):
 		result = await session.execute(command)
 	var done := mission.on_command(command, result.success, result.standard_output, await session.inspect())
@@ -2353,6 +2364,9 @@ func _t_level_v1_puzzles() -> void:
 	_check(one_line.contains("บรรทัดเดียว"), "floor 5 step 4: a one-line inscription is refused: " + one_line)
 	_equal(one_line, ritual.mistake_message("git commit -am \"พิธี\""))
 	_equal("", ritual.mistake_message("git commit"))
+	_check(one_line.contains("แก้หน้าล่าสุด"), "floor 5 step 4: the one-line warning points at the amend spell: " + one_line)
+	var rewritten := await _play_level(5, 4, ["git commit -m \"พิธี\"", "git commit --amend"])
+	_check(rewritten["mission"].is_complete(), "floor 5 step 4: a one-line inscription rewritten with the amend spell clears the step")
 	# §4.4 / §8 ข้อ 4: ชั้น 6 ไม่เปิดผ้าปู (อ่านในห้อง) และชั้น 15 ไม่มีแผงไฟล์
 	for step in [1, 2, 3]:
 		_equal(["terminal"], Array(LevelMission.create(6, step).panels))
@@ -2361,8 +2375,8 @@ func _t_level_v1_puzzles() -> void:
 
 	# ชั้น 7: หลัง lumina นามแท้แผ่นใหม่อยู่บนแท่นเท่านั้น — เทียบผ้าปูกับแท่นไม่เห็น ต้องเทียบแท่นกับคัมภีร์
 	_equal(["terminal"], Array(LevelMission.create(7, 1).panels))
-	# นามแท้ยังลอยอยู่ในห้องแต่ถูกผนึก หยิบอ่านไม่ได้ (room key "sealed")
-	_check(Array(LevelMission.create(7, 1).room.get("sealed", [])).has("true-name.txt"), "floor 7: the true name cannot be picked up and read")
+	# นามแท้ยังลอยอยู่ในห้องแต่ถูกผนึก (room key "sealed" — พฤติกรรมในห้องทดสอบใน PR ของห้อง)
+	_check(Array(LevelMission.create(7, 1).room.get("sealed", [])).has("true-name.txt"), "floor 7: room config seals true-name.txt")
 	var floor7 := await _level_world(7, 1)
 	if not floor7.is_empty():
 		await _level_cast(floor7, "git diff")
@@ -2425,19 +2439,48 @@ func _t_level_v1_puzzles() -> void:
 	var swept_key := await _play_level(11, 1, ["git switch experiment", "git status", "git status", "git status", "git status", "git switch main", "git switch -c trial"])
 	_check(not swept_key["mission"].is_done("keep_key") and not swept_key["mission"].is_complete(), "floor 11: a key swept away by the wave is not inscribed")
 
+	# §9.2: คำตอบที่ซ่อนไว้ (คำที่ต้องเอ่ย ชื่อมิติผี แกนไอน้ำ) ไม่โผล่ในเรื่องย่อหรือรายการเป้าหมายที่เห็นตั้งแต่เริ่มขั้น
+	var hidden := {"12/1": ["ไอน้ำ"], "10/1": ["phantom", "hollow"]}
+	for play in SOLUTIONS:
+		for command: String in play[2]:
+			if command.begins_with("say ") and not command.contains("{answer}"):
+				var key := "%d/%d" % [play[0], play[1]]
+				var words: Array = hidden.get(key, [])
+				if not words.has(command.substr(4)):
+					words.append(command.substr(4))
+				hidden[key] = words
+	for key: String in hidden:
+		var parts := key.split("/")
+		var shown := LevelMission.create(int(parts[0]), int(parts[1]))
+		var texts: Array[String] = [shown.story]
+		for objective in shown.objectives:
+			texts.append(str(objective.get("text", "")))
+			texts.append(str(objective.get("short", "")))
+		for text in texts:
+			for word in hidden[key]:
+				_check(not text.to_lower().contains(str(word).to_lower()),
+						"level %s: '%s' gives away the hidden answer '%s'" % [key, text, word])
+
 	# ชั้น 12: แกนต้องเป็น ไอน้ำ ตามกฎในคำจารึกแรก และห้ามเหลือเส้นปะทะ · แก้ไฟล์ในแผงผ้าปูเวทแบบแก้ได้อย่างเดียว
 	for step in [1, 2]:
 		var level12 := LevelMission.create(12, step)
 		_equal(LevelMission.FILES_MODE_EDIT_ONLY, level12.files_mode)
 		_check(level12.shows_panel("files"), "floor 12 step %d: the magic cloth is where the core is edited" % step)
+	# ทาง B: จารึกรอยปะทะไปก่อน (กับดัก) — ยังไม่จบ แต่แก้แกน วางขึ้นแท่น แล้วจารึกซ้ำก็จบได้โดยไม่ต้องเริ่มใหม่
 	var markers := await _level_world(12, 1)
 	if not markers.is_empty():
+		var mission_b: LevelMission = markers["mission"]
 		await _level_cast(markers, "git merge experiment")
 		await _level_cast(markers, "git add altar-core.txt")
-		_check(not markers["mission"].is_done("judge"), "floor 12: staging the clash markers is not a judgement")
+		_check(not mission_b.is_done("judge"), "floor 12: staging the clash markers is not a judgement")
 		var sealed := await _level_cast(markers, "git commit -m \"หลอม\"")
 		_check(sealed.success, "floor 12: git lets the marked file be committed: " + sealed.output)
-		_check(not markers["mission"].is_done("seal") and not markers["mission"].is_complete(), "floor 12: a merge sealed with <<<<<<< does not clear")
+		_check(not mission_b.is_done("seal") and not mission_b.is_complete(), "floor 12: a merge sealed with <<<<<<< does not clear")
+		await _level_cast(markers, "write altar-core.txt แกนแท่นบูชา: ไอน้ำ")
+		await _level_cast(markers, "git add altar-core.txt")
+		_check(mission_b.is_done("judge") and not mission_b.is_complete(), "floor 12 path B: the fixed core is judged but not inscribed yet")
+		await _level_cast(markers, "git commit -m \"หลอมมิติ\"")
+		_check(mission_b.is_complete(), "floor 12 path B: re-staging and inscribing the steam core clears the floor")
 		markers["session"].dispose()
 	var wrong_core := await _level_world(12, 1)
 	if not wrong_core.is_empty():
@@ -2449,21 +2492,21 @@ func _t_level_v1_puzzles() -> void:
 		await _level_cast(wrong_core, "git add altar-core.txt")
 		_check(wrong_core["mission"].is_done("judge"), "floor 12: steam follows the rule in the first inscription")
 		wrong_core["session"].dispose()
-	# ทางลัด: วางรอยปะทะขึ้นแท่น แก้ผ้าปูทีหลังโดยไม่วางซ้ำ แล้วจารึก — หน้าที่จารึกยังมีรอยปะทะ จึงยังไม่จบ
+	# ทาง A: วางรอยปะทะขึ้นแท่น แก้ผ้าปูทีหลังโดยไม่วางซ้ำ แล้วจารึก — หน้าที่จารึกยังมีรอยปะทะ จึงยังไม่จบ
+	# วางแกนที่แก้ขึ้นแท่นแล้วจารึกซ้ำ จึงจบ (ไม่ต้องกด ↺)
 	var shortcut := await _level_world(12, 1)
 	if not shortcut.is_empty():
-		var mission12: LevelMission = shortcut["mission"]
+		var mission_a: LevelMission = shortcut["mission"]
 		await _level_cast(shortcut, "git merge experiment")
 		await _level_cast(shortcut, "git add altar-core.txt")
 		await _level_cast(shortcut, "write altar-core.txt แกนแท่นบูชา: ไอน้ำ")
 		await _level_cast(shortcut, "git commit -m \"หลอม\"")
 		await _level_cast(shortcut, "git status")
-		_check(mission12.is_done("seal") and not mission12.is_done("core_true") and not mission12.is_complete(),
-				"floor 12: a merge inscribed with the markers on the altar does not clear")
+		_check(not mission_a.is_done("seal") and not mission_a.is_complete(), "floor 12 path A: a merge inscribed with the markers on the altar does not clear")
 		await _level_cast(shortcut, "git add altar-core.txt")
-		_check(not mission12.is_complete(), "floor 12: the fixed core on the altar is not inscribed yet")
-		await _level_cast(shortcut, "git commit -m \"แกนไอน้ำ\"")
-		_check(mission12.is_done("core_true") and mission12.is_complete(), "floor 12: inscribing the steam core clears the floor")
+		_check(not mission_a.is_complete(), "floor 12 path A: the fixed core on the altar is not inscribed yet")
+		await _level_cast(shortcut, "git commit -m \"หลอมมิติ\"")
+		_check(mission_a.is_complete(), "floor 12 path A: inscribing the steam core clears the floor")
 		shortcut["session"].dispose()
 	var steam := await _play_level(12, 1, ["git merge experiment", "write altar-core.txt แกนแท่นบูชา: ไอน้ำ", "git add altar-core.txt", "git commit -m \"หลอมมิติ\""])
 	_check(steam["mission"].is_complete() and steam["room"].hearts == 3,
