@@ -19,6 +19,13 @@
      ```sh
      xattr -dr com.apple.quarantine /Applications/Git-Diwaa.app
      ```
+     เกมเรียกคำสั่ง `git` ตาม PATH ของตัวแอป แอปที่เปิดจาก Finder/Dock ได้แค่ PATH พื้นฐานของระบบ
+     (`/usr/bin:/bin:/usr/sbin:/sbin`) ไม่ใช่ PATH ของ Terminal จึงไม่เห็น Git ที่ติดตั้งผ่าน Homebrew
+     (`/opt/homebrew/bin` หรือ `/usr/local/bin`) แต่จะใช้ `/usr/bin/git` ของ Apple ซึ่งต้องมี Command Line Tools
+     ถ้ายังไม่มี (เกมแจ้งว่าต้องติดตั้ง Git หรือ macOS ถามให้ติดตั้ง developer tools) ให้ติดตั้งแล้วเปิดเกมใหม่:
+     ```sh
+     xcode-select --install
+     ```
    - **Linux** (`Git-Diwaa-<รุ่น>-linux.zip`): แตก zip แล้วให้สิทธิ์รันก่อนเปิด
      ```sh
      chmod +x Git-Diwaa.x86_64
