@@ -37,6 +37,7 @@ const STATE_TAG_COLORS := {
 	"conflict": Color("ff7b7b"),
 }
 const HEART_COLOR := Color("ff5a7a")
+const SEALED_COLOR := Color("e8c48a")
 const IDLE_HINT := "คลิกกระดาษในห้องเพื่อหยิบขึ้นมาอ่าน"
 const IDLE_ALPHA := 0.55
 const MEWLA_SHEETS := {
@@ -608,6 +609,11 @@ func show_note(lines: PackedStringArray, seconds: float = 9.0) -> void:
 	_event_tween.tween_callback(_show_idle_hint)
 
 
+## หยิบของที่ถูกผนึก: ห้องบอกว่าอักขระถูกผนึก (ไม่เปิดเนื้อหา และโลกไม่เดิน)
+func show_sealed() -> void:
+	show_note(PackedStringArray([RoomGame.SEALED_TEXT]), 4.5)
+
+
 ## แสดงเหตุการณ์ในโลก (คลื่น, สลาย, ก่อตัวใหม่) — คลื่นทำให้ห้องสั่นและเรืองม่วง
 func play_events(events: Array[Dictionary]) -> void:
 	if events.is_empty():
@@ -1097,11 +1103,16 @@ func _make_item(item: Dictionary, index: int) -> Control:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	row.tooltip_text = "คลิกเพื่ออ่าน %s" % item["path"]
 	var path := str(item["path"])
+	# ของที่ถูกผนึก (RoomGame.sealed): ยังเห็นว่ามีอยู่ แต่คลิกแล้วห้องบอกว่าอ่านด้วยตาไม่ได้ — ไม่ส่งคำขออ่าน
+	var sealed: bool = item.get("sealed", false)
+	row.tooltip_text = RoomGame.SEALED_TEXT if sealed else "คลิกเพื่ออ่าน %s" % path
 	row.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			item_pressed.emit(path))
+			if sealed:
+				show_sealed()
+			else:
+				item_pressed.emit(path))
 	row.mouse_entered.connect(func() -> void: row.modulate = Color(1.25, 1.2, 1.0))
 	row.mouse_exited.connect(func() -> void: row.modulate = Color.WHITE)
 	row.add_theme_constant_override("separation", 6)
@@ -1161,6 +1172,10 @@ func _make_item(item: Dictionary, index: int) -> Control:
 			label.add_theme_color_override("font_color", Color("ffd36b"))
 		if kind == "curse":
 			label.add_theme_color_override("font_color", Color("d6a8ff"))
+		if sealed:
+			# ตราผนึกกำกับ: รู้ว่ามีแผ่นนี้อยู่ แต่อักขระถูกผนึกไว้
+			label.text = "🔒 " + label.text
+			label.add_theme_color_override("font_color", SEALED_COLOR)
 		# ป้ายสถานะ: บอกว่าแผ่นนี้คืออะไรในภาษา Git (ตรงกับหมวดในผลของ git status)
 		var git := str(item.get("git", ""))
 		if git != "committed" and not git.is_empty():
