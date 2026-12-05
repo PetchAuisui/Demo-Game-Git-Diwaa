@@ -142,6 +142,8 @@ flowchart LR
 
 ชุด LM ที่ใช้: Discover/Explore · Instruction (just-in-time) · Demonstration→Imitation · Action/Task · Feedback · Experimentation · Analyse/Identify · Plan/Strategize · Repetition · Collaboration · Assessment · Reflect · Motivation (รอง)
 
+ตาราง LM-GM ของชั้น 1–15 ตามแบบด่านปัจจุบัน (ตอบ feedback ข้อ 1): [lm-gm.md](lm-gm.md)
+
 ### 4.2 แนวคิด CS ที่ซับซ้อน → กลไก/ปริศนาในโลกเวท
 
 | แนวคิดทางวิทยาการคอมพิวเตอร์ | อุปมาในโลกเวท (คงเดิม) | ปริศนาที่บังคับให้เข้าใจ | ชั้น |

@@ -1076,6 +1076,11 @@ static func _resolve_scroll_name(typed: String, files: Array[String]) -> String:
 func _read_scroll_action(path: String) -> void:
 	if not _is_initialized or _terminal_panel.is_executing() or (_room != null and _room.is_failed()):
 		return
+	# ของที่ถูกผนึก (room "sealed"): ไม่เปิดเนื้อหาไม่ว่าคำขอมาจากทางไหน — ต้องร่ายคาถาเทียบรอยเท่านั้น
+	if _room != null and _room.is_sealed(path):
+		if _room_view != null:
+			_room_view.show_sealed()
+		return
 	var result := _sandbox_service.read_file(path)
 	if not result.ok or result.value == null:
 		_terminal_panel.append_error("กระดาษแผ่นนี้หายไปแล้ว")
@@ -1131,6 +1136,10 @@ func _handle_delete_command(command: String) -> void:
 
 
 func _on_open_file_requested(file_path: String) -> void:
+	# ของที่ถูกผนึก (room "sealed") เปิดในแผงผ้าปูเวทก็ไม่ได้เช่นกัน
+	if _room != null and _room.is_sealed(file_path):
+		_files_panel.show_feedback(RoomGame.SEALED_TEXT, true)
+		return
 	_files_panel.set_busy(true)
 	var result := _sandbox_service.read_file(file_path)
 	if not result.ok:

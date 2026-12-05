@@ -92,6 +92,7 @@ func _run() -> void:
 	await _test("mission terminal: Git spells only during missions, dev commands debug-only, no Mock fallback in missions", _t_mission_terminal_git_only)
 	await _test("level select: 24 magic-world cards, Act 3 has 4 floors, no untaught commands", _t_level_select_cards)
 	await _test("act 1 closure: floor 15 closes Act 1, floors 16-24 say coming soon, no coin reward", _t_act1_closure)
+	await _test("room sealed: a sealed scroll is listed but never opens, unsealed scrolls still read", _t_room_sealed_items)
 	await _test("graph: floors 1-20 hide commit hashes and show HEAD as a bookmark, not a label", _t_graph_story_mode)
 	await _test("graph: clicking a commit on floors 1-20 casts nothing (no hash leaks to the terminal)", _t_graph_story_click)
 	await _test("fragment ceremony: the TOTAL-slot row fits on screen and stays centred", _t_fragment_ceremony_slots)
@@ -2647,3 +2648,101 @@ func _t_act1_closure() -> void:
 			_check(next_icon != select_icon, "floor 14's next button keeps its own icon")
 		modal.free()
 	GameProgressManager.set_selected_level_number(previous)
+
+
+## R7: ของที่ถูกผนึก (room "sealed") — ห้องยังแสดงแผ่นนั้น แต่ทุกทางอ่าน (คลิกในห้อง, ทางอ่านของ SandboxGameView,
+## แผงผ้าปูเวท) ไม่เปิดเนื้อหา ส่วนแผ่นที่ไม่ถูกผนึกยังอ่านได้ตามปกติ
+func _t_room_sealed_items() -> void:
+	const SECRET := "นามแท้: ignis\n"
+	const FRAGMENT := "จงสังเกตทุกรอยที่เปลี่ยนไป\nอักขระกุญแจ: lumina\n"
+	_check(not RoomGame.from_config({}).is_sealed("true-name.txt"), "no sealed key = every scroll is readable")
+	var room := RoomGame.from_config({"hearts": 3, "sealed": ["true-name.txt"],
+			"items": {"fragment-4.txt": {"kind": "fragment", "name": "เศษคัมภีร์ชิ้นที่ 4"}}})
+	_check(room.is_sealed("true-name.txt"), "a path in sealed is sealed")
+	_check(not room.is_sealed("fragment-4.txt"), "a path outside sealed stays readable")
+	_check(not RoomGame.SEALED_TEXT.contains("git ") and not RoomGame.SEALED_TEXT.contains("--"),
+			"the sealed message speaks the world's language: %s" % RoomGame.SEALED_TEXT)
+
+	# ห้องยังแสดงแผ่นที่ถูกผนึกบนแท่นเตรียม (รู้ว่ามีบางอย่างแอบขึ้นแท่น) โดยไม่มีอักขระของจริงหลุดออกมา
+	var session := await _fresh_session("room-sealed")
+	if not _check(session != null, "session should start"):
+		return
+	await session.execute("git config --global user.name \"Vel\"")
+	await session.execute("git config --global user.email \"vel@magic-tower.local\"")
+	await _run_git("git init", session)
+	await _commit_file(session, "fragment-4.txt", FRAGMENT, "fragment 4")
+	_write("true-name.txt", SECRET, session)
+	await _run_git("git add true-name.txt", session)
+	var paths: Array[String] = ["fragment-4.txt", "true-name.txt"]
+	var listed := room.describe(await session.inspect(), paths)
+	session.dispose()
+	var described := {}
+	for item in listed:
+		described[item["path"]] = item
+	if not _check(described.has("true-name.txt") and described.has("fragment-4.txt"), "both scrolls are listed: %s" % [described.keys()]):
+		return
+	_equal(RoomGame.STATE_ALTAR, described["true-name.txt"]["state"])
+	_check(bool(described["true-name.txt"]["sealed"]), "the sealed scroll is marked sealed")
+	_check(not bool(described["fragment-4.txt"]["sealed"]), "the fragment is not marked sealed")
+	_check(not str(described["true-name.txt"]).contains("ignis"), "the room description never carries sealed text")
+
+	# คลิกในห้อง: แผ่นที่ถูกผนึกไม่ส่งคำขออ่าน (โลกไม่เดิน) และห้องบอกว่าต้องเทียบรอย · แผ่นอื่นส่งคำขออ่านตามปกติ
+	var room_view := RoomView.new()
+	root.add_child(room_view)
+	room_view.update_room(room, listed, "main")
+	var pressed: Array[String] = []
+	room_view.item_pressed.connect(func(path: String) -> void: pressed.append(path))
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	for path in paths:
+		var row: Control = room_view._rows.get(path, null)
+		if _check(row != null, "the room draws a row for %s" % path):
+			row.gui_input.emit(click)
+	_equal(["fragment-4.txt"] as Array[String], pressed)
+	_equal(RoomGame.SEALED_TEXT, room_view._event_label.text)
+	var sealed_row: Control = room_view._rows.get("true-name.txt", null)
+	if sealed_row != null:
+		_equal(RoomGame.SEALED_TEXT, sealed_row.tooltip_text)
+		var shown: Array[String] = []
+		for label in sealed_row.find_children("*", "Label", true, false):
+			shown.append((label as Label).text)
+		_check(" ".join(shown).contains("true-name.txt"), "the sealed row still names the scroll: %s" % [shown])
+		_check(not " ".join(shown).contains("ignis"), "the sealed row never shows its text")
+
+	# ทางอ่านของ SandboxGameView ปฏิเสธแผ่นที่ถูกผนึกเองด้วย (กันไว้อีกชั้น) — แผ่นอื่นยังเปิดอ่านได้
+	var service := MockGitSandboxService.new()
+	service.write_file("fragment-4.txt", FRAGMENT)
+	service.write_file("true-name.txt", SECRET)
+	var terminal := (load("res://features/sandbox/terminal_panel.tscn") as PackedScene).instantiate() as TerminalPanel
+	root.add_child(terminal)
+	var files := (load("res://features/sandbox/files_panel.tscn") as PackedScene).instantiate() as FilesPanel
+	root.add_child(files)
+	var reader := ScrollReaderView.new()
+	root.add_child(reader)
+	var view := SandboxGameView.new()
+	view.set_sandbox_service(service)
+	view._terminal_panel = terminal
+	view._files_panel = files
+	view._scroll_reader = reader
+	view._room = room
+	view._room_view = room_view
+	view._is_initialized = true
+	room_view._event_label.text = ""
+	await view._read_scroll_action("true-name.txt")
+	_check(not reader.visible, "a sealed scroll never opens in the reader")
+	_check(not "\n".join(reader._pages).contains("ignis"), "the reader never receives sealed text")
+	_equal(RoomGame.SEALED_TEXT, room_view._event_label.text)
+	_check(not terminal.is_executing(), "refusing a sealed scroll does not lock the casting circle")
+	await view._read_scroll_action("fragment-4.txt")
+	_check(reader.visible, "an unsealed scroll still opens")
+	_contains("\n".join(reader._pages), "lumina")
+	view._on_open_file_requested("true-name.txt")
+	_check(not files._editor.text.contains("ignis"), "the files panel never opens a sealed scroll")
+	view._on_open_file_requested("fragment-4.txt")
+	_contains(files._editor.text, "lumina")
+	view.free()
+	reader.queue_free()
+	files.queue_free()
+	terminal.queue_free()
+	room_view.queue_free()
