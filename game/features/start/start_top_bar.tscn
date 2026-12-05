@@ -1,0 +1,61 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="FontFile" path="res://assets/fonts/TA-8-bit.ttf" id="4_font_ta8bit"]
+[ext_resource type="PackedScene" path="res://common/brand_button.tscn" id="5_brand_btn"]
+[ext_resource type="PackedScene" path="res://features/auth/account_menu.tscn" id="2_account_menu"]
+
+[sub_resource type="StyleBoxFlat" id="Style_topbar_bg"]
+bg_color = Color(0.078, 0.063, 0.047, 1)
+border_width_bottom = 2
+border_color = Color(0.278, 0.176, 0.102, 1)
+
+[node name="StartTopBar" type="PanelContainer"]
+custom_minimum_size = Vector2(0, 76)
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = -4.0
+offset_bottom = 72.0
+grow_horizontal = 2
+z_index = 5
+theme_override_styles/panel = SubResource("Style_topbar_bg")
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 2
+theme_override_constants/margin_left = 32
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 32
+theme_override_constants/margin_bottom = 10
+
+[node name="HBox" type="HBoxContainer" parent="Margin"]
+layout_mode = 2
+theme_override_constants/separation = 20
+
+[node name="BrandHBox" type="HBoxContainer" parent="Margin/HBox"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="BrandBtn" parent="Margin/HBox/BrandHBox" instance=ExtResource("5_brand_btn")]
+unique_name_in_owner = true
+layout_mode = 2
+interactive = false
+
+[node name="Divider" type="ColorRect" parent="Margin/HBox/BrandHBox"]
+custom_minimum_size = Vector2(2, 28)
+layout_mode = 2
+size_flags_vertical = 4
+color = Color(0.239, 0.153, 0.098, 1)
+
+[node name="ConsoleTag" type="Label" parent="Margin/HBox/BrandHBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.604, 0.467, 0.341, 1)
+theme_override_fonts/font = ExtResource("4_font_ta8bit")
+theme_override_font_sizes/font_size = 20
+text = "คอนโซลหลัก"
+vertical_alignment = 1
+
+[node name="Spacer" type="Control" parent="Margin/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="AccountMenu" parent="Margin/HBox" instance=ExtResource("2_account_menu")]
+layout_mode = 2

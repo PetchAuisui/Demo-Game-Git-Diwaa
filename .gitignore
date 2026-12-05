@@ -1,10 +1,23 @@
-**/bin/
-**/obj/
-.godot/
-.mono/
+**/.godot/
+**/.local/
+Library/
 *.user
 *.userprefs
 .DS_Store
 git-workspaces/
 TestResults/
-
+# Auth: local secrets, certificates and databases (never commit)
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.pfx
+*.key
+[Bb]in/
+[Oo]bj/
+# Export output (release.yml / godot --export-release)
+build/
+dist/
