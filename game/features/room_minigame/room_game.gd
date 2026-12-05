@@ -36,6 +36,8 @@ extends RefCounted
 ##                 มี wave_every ด้วย = ประตูที่หลับพ่นภูตและคลื่นออกมา (ใช้คู่กับ needs_tome) จนกว่าคัมภีร์จะถือกำเนิด
 ##   sync_required true = คลื่นทำร้ายถ้าคัมภีร์ไม่ตรงกับคลังเวทกลาง (ยังไม่ผูก / ตามหลัง / นำหน้า) → pull / push
 ##   cursed        [paths] ของที่ถูกสาปไว้ตั้งแต่เริ่ม (ให้ห้องแสดงว่าถูกสาป)
+##   sealed        [paths] ของที่ถูกผนึก: ยังอยู่ในห้อง (ผู้เล่นเห็นว่ามีบางอย่างอยู่บนผ้าปู/แท่น) แต่หยิบอ่านด้วยตาไม่ได้
+##                 ห้องบอก SEALED_TEXT แทนเนื้อหา — ต้องร่ายคาถาเทียบรอยจึงรู้ว่าเขียนอะไร (เช่น นามแท้ที่แอบขึ้นแท่นในชั้น 7)
 ##   forbidden     [{"pattern": regex, "text": ..., "damage": 1}] คาถาที่โลกลงโทษทันทีเมื่อร่าย
 ##                 (เช่น คลี่ม้วนประวัติทั้งม้วนแทนที่จะดูแค่ไม่กี่บันทึก) — สอนให้เลือกรูปแบบคาถาที่ใช่
 ##   max_commits   คัมภีร์รับการจารึกได้ไม่เกินจำนวนนี้ ถ้าเกิน คลื่นทุกครั้งดูดพลัง (สอน commit --amend / merge --abort)
@@ -50,6 +52,8 @@ extends RefCounted
 ## คำสาปบนแท่นเตรียมตอนคลื่นมา: โล่แท่นแตกและเสียหัวใจ (สอนให้เลือกของขึ้นแท่นเอง)
 
 const CORRUPTED_TEXT := "[ถูกสาป] อักขระบนแผ่นนี้ถูกพลังโกลาหลกัดกินจนอ่านไม่ออก — คัมภีร์ยังจำฉบับเดิมไว้\n"
+## ข้อความในห้องเมื่อหยิบของที่ถูกผนึก (sealed) — แทนเนื้อหา ไม่มีอักขระของจริงหลุดออกมา
+const SEALED_TEXT := "อักขระถูกผนึก อ่านด้วยตาไม่ได้ — ต้องเทียบรอยบนแท่นกับคัมภีร์"
 ## คาถาสำรวจมิติที่เปิดเผยชื่อมิติในห้อง hidden_dimensions
 const REVEAL_DIMENSIONS := ["^git\\s+branch(\\s+(-a|--all))?\\s*$", "^git\\s+log\\b.*--all"]
 const STATE_DESK := "desk"         # untracked หรือแก้ไขแต่ยังไม่ขึ้นแท่น
@@ -106,6 +110,8 @@ var spawns: Array[Dictionary] = []
 var phantoms: Array[String] = []
 var _pending_respawn: Array[Dictionary] = []
 var _contents: Dictionary = {}
+## path ที่ถูกผนึก (คีย์ "sealed") — เห็นในห้องแต่หยิบอ่านไม่ได้
+var sealed: Dictionary = {}
 ## path ที่คลื่นสาปไว้และยังไม่ถูกฟื้นคืน
 var _corrupted: Dictionary = {}
 ## สิ่งที่ห้องเห็นจาก snapshot ล่าสุด (อัปเดตใน describe) — ใช้วาดลานโกลาหลเท่านั้น ไม่มีผลต่อกฎ
@@ -143,6 +149,9 @@ static func from_config(config: Dictionary) -> RoomGame:
 	game.sync_required = bool(config.get("sync_required", false))
 	for path in config.get("cursed", []):
 		game._corrupted[str(path)] = true
+	# sealed: ของที่หยิบอ่านด้วยตาไม่ได้ (ยังแสดงในห้อง) — ไม่ระบุ = อ่านได้ทุกแผ่น
+	for path in config.get("sealed", []):
+		game.sealed[str(path)] = true
 	for path in config.get("essential", []):
 		game.essential.append(str(path))
 	game.items = (config.get("items", {}) as Dictionary).duplicate(true)
@@ -342,7 +351,12 @@ func remember_content(path: String, content: String) -> void:
 		_contents[path] = content
 
 
-## สถานะของของแต่ละชิ้นสำหรับวาดห้อง: [{path, kind, name, state}]
+## ของชิ้นนี้ถูกผนึกหรือไม่ (คีย์ "sealed") — ห้องและทางอ่านทุกทางต้องไม่เปิดเนื้อหา
+func is_sealed(path: String) -> bool:
+	return sealed.has(path)
+
+
+## สถานะของของแต่ละชิ้นสำหรับวาดห้อง: [{path, kind, name, state, sealed}]
 ## workspace_paths = ไฟล์ทั้งหมดในพื้นที่ทำงาน (ไฟล์ที่ไม่อยู่ใน status = จารึกแล้วและสะอาด)
 func describe(snapshot: GitRepositorySnapshot, workspace_paths: Array[String]) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -356,7 +370,7 @@ func describe(snapshot: GitRepositorySnapshot, workspace_paths: Array[String]) -
 		var kind := str(item.get("kind", "note"))
 		var state := STATE_DESK
 		if blind and not revealed:
-			result.append({"path": path, "kind": "note", "name": path, "state": STATE_DESK, "hidden": true})
+			result.append({"path": path, "kind": "note", "name": path, "state": STATE_DESK, "hidden": true, "sealed": is_sealed(path)})
 			continue
 		var git := "untracked"
 		if statuses.has(path):
@@ -369,7 +383,7 @@ func describe(snapshot: GitRepositorySnapshot, workspace_paths: Array[String]) -
 			state = STATE_TOME
 			git = "committed"
 		result.append({"path": path, "kind": kind, "name": _name(path), "state": state,
-				"git": git, "label": GIT_LABELS[git], "hidden": blind and not revealed})
+				"git": git, "label": GIT_LABELS[git], "hidden": blind and not revealed, "sealed": is_sealed(path)})
 	return result
 
 
