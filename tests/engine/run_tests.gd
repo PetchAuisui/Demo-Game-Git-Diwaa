@@ -2376,13 +2376,22 @@ func _t_level_v1_puzzles() -> void:
 
 	# ชั้น 7: หลัง lumina นามแท้แผ่นใหม่อยู่บนแท่นเท่านั้น — เทียบผ้าปูกับแท่นไม่เห็น ต้องเทียบแท่นกับคัมภีร์
 	_equal(["terminal"], Array(LevelMission.create(7, 1).panels))
-	# นามแท้ยังลอยอยู่ในห้องแต่ถูกผนึก (room key "sealed" — พฤติกรรมในห้องทดสอบใน PR ของห้อง)
-	_check(Array(LevelMission.create(7, 1).room.get("sealed", [])).has("true-name.txt"), "floor 7: room config seals true-name.txt")
+	# นามแท้ยังลอยอยู่ในห้องแต่ถูกผนึก (room key "sealed") — การคลิก/อ่านแผ่นที่ถูกผนึกทดสอบใน _t_room_sealed_items
+	var room7 := RoomGame.from_config(LevelMission.create(7, 1).room)
+	_check(room7.is_sealed("true-name.txt") and not room7.is_sealed("fragment-4.txt"), "floor 7: the room built from its config seals true-name.txt only")
 	var floor7 := await _level_world(7, 1)
 	if not floor7.is_empty():
 		await _level_cast(floor7, "git diff")
 		await _level_cast(floor7, "say lumina")
 		_check(floor7["mission"].is_done("key_rune"), "floor 7: lumina wakes fragment 4")
+		var present7: Array[String] = []
+		for entry in floor7["session"].files.list_entries():
+			if not entry.is_directory:
+				present7.append(entry.path)
+		var listed7 := room7.describe(await floor7["session"].inspect(), present7)
+		var true_name: Array = listed7.filter(func(item: Dictionary) -> bool: return item["path"] == "true-name.txt")
+		_check(true_name.size() == 1 and bool(true_name[0].get("sealed", false)) and not str(true_name[0]).contains("ignis"),
+				"floor 7: the true name is listed in the room as sealed, without its text: %s" % [true_name])
 		var plain := await _level_cast(floor7, "git diff")
 		var staged := await _level_cast(floor7, "git diff --staged")
 		_check(not plain.output.contains("ignis"), "floor 7: a plain diff must not show the true name: " + plain.output)
