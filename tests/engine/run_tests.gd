@@ -96,6 +96,8 @@ func _run() -> void:
 	await _test("graph: floors 1-20 hide commit hashes and show HEAD as a bookmark, not a label", _t_graph_story_mode)
 	await _test("graph: clicking a commit on floors 1-20 casts nothing (no hash leaks to the terminal)", _t_graph_story_click)
 	await _test("fragment ceremony: the TOTAL-slot row fits on screen and stays centred", _t_fragment_ceremony_slots)
+	await _test("answers typed into the terminal are recognised, spells and typos are left to Git", _t_misplaced_answer)
+	await _test("result card: ignores presses until it is fully shown, then continues or retries once", _t_result_card)
 
 	FsUtil.delete_recursive(_test_root)
 	if not _failures.is_empty():
@@ -156,6 +158,46 @@ func _t_hint_levels() -> void:
 	_check(panel.hint_level() == 0, "a new objective starts back at level 0")
 	_equal(3, panel.max_hint_level_opened())
 	panel.free()
+
+
+func _t_misplaced_answer() -> void:
+	_equal("2.39.5", SandboxGameView.misplaced_answer("2.39.5"))
+	_equal("2.39.5", SandboxGameView.misplaced_answer("2.39.5 (Apple Git-154)"))
+	_equal("aurora", SandboxGameView.misplaced_answer("aurora"))
+	_equal("aurora", SandboxGameView.misplaced_answer("say aurora"))
+	for spell in ["git --version", "git--version", "git", "GIT log", "gti log --oneline", "files", "exit", "cat a.txt", "\"\"", ""]:
+		_check(SandboxGameView.misplaced_answer(spell).is_empty(), "'%s' is not an answer" % spell)
+
+
+func _t_result_card() -> void:
+	var card := MissionResultCard.new()
+	root.add_child(card)
+	var presses := {"continue": 0, "retry": 0}
+	card.continue_pressed.connect(func() -> void: presses["continue"] += 1)
+	card.retry_pressed.connect(func() -> void:
+		presses["retry"] += 1
+		card.dismiss())
+	card.activate()
+	card.show_complete("ผ่าน", 0.2)
+	card.activate()
+	_check(presses["continue"] == 0, "the Enter that cast the last spell must not skip the card")
+	await create_timer(1.2).timeout
+	_check(card.is_armed(), "the card should accept presses once shown")
+	card.activate()
+	_equal(1, presses["continue"])
+	card.show_failed("แพ้")
+	await create_timer(1.0).timeout
+	card.activate()
+	card.activate()
+	_equal(1, presses["retry"])
+	_equal(1, presses["continue"])
+	_check(not card.visible, "retrying hides the card")
+	# ผู้รับปฏิเสธ (เช่น โลกยังสร้างไม่เสร็จ) = การ์ดยังอยู่ และต้องกดใหม่ได้ ไม่ค้าง
+	card.show_complete("ผ่าน")
+	await create_timer(1.0).timeout
+	card.activate()
+	_check(card.visible and card.is_armed(), "a refused press leaves the card usable")
+	card.free()
 
 
 func _t_level_select_cards() -> void:
@@ -1990,21 +2032,13 @@ func _t_mission_terminal_git_only() -> void:
 	_check(not panel.is_restart_available(), "no restart once the step is cleared")
 	panel.queue_free()
 
-	# เริ่มขั้นใหม่ซ้อนกันไม่ได้: ปุ่มลองใหม่ตอนแพ้ส่งสัญญาณครั้งเดียว และระหว่างที่ reset ค้างอยู่ การเรียกซ้ำไม่ reset อีก
+	# เริ่มขั้นใหม่ซ้อนกันไม่ได้: ระหว่างที่ reset ค้างอยู่ การเรียกซ้ำไม่ reset อีก (ปุ่มลองใหม่ตอนแพ้อยู่ใน _t_result_card)
 	var step := LevelMission.new()
 	step.objectives.append({"id": "look", "type": "command", "commands": ["git status"], "text": "ส่อง"})
 	var lost := LevelMissionPanel.new()
 	root.add_child(lost)
 	lost.setup(step)
-	var fired := {"retry": 0}
-	lost.retry_pressed.connect(func() -> void: fired["retry"] += 1)
 	lost.show_failed("แพ้")
-	lost._continue_button.pressed.emit()
-	lost._continue_button.pressed.emit()
-	_equal(1, fired["retry"])
-	lost.show_failed("แพ้อีกครั้ง")
-	lost._continue_button.pressed.emit()
-	_equal(2, fired["retry"])
 
 	var slow := _SlowResetService.new()
 	var terminal := (load("res://features/sandbox/terminal_panel.tscn") as PackedScene).instantiate() as TerminalPanel
@@ -2013,6 +2047,12 @@ func _t_mission_terminal_git_only() -> void:
 	view.set_sandbox_service(slow)
 	view._terminal_panel = terminal
 	view._mission_panel = lost
+	var view_bar := TopBarPanel.new()
+	var view_card := MissionResultCard.new()
+	root.add_child(view_bar)
+	root.add_child(view_card)
+	view._top_bar = view_bar
+	view._result_card = view_card
 	view._mission = step
 	view._is_initialized = true
 	view._on_room_retry()

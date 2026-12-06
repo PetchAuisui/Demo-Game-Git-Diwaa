@@ -40,6 +40,7 @@ const HEART_COLOR := Color("ff5a7a")
 const SEALED_COLOR := Color("e8c48a")
 const IDLE_HINT := "คลิกกระดาษในห้องเพื่อหยิบขึ้นมาอ่าน"
 const IDLE_ALPHA := 0.55
+const SPEAK_PLACEHOLDER := "พิมพ์คำที่จะเอ่ย แล้วกด Enter (เอ่ยผิดเสียพลัง)"
 const MEWLA_SHEETS := {
 	"idle": "res://assets/cutscene/characters/mewla/mewla_idle-Sheet.png",
 	"talk": "res://assets/cutscene/characters/mewla/mewla_talk-Sheet.png",
@@ -86,6 +87,9 @@ var _speak_bar: PanelContainer
 var _speak_input: LineEdit
 var _speak_title: Label
 var _speak_button: Button
+## กรอบช่องพิมพ์คำตอบ เรืองแสงเป็นจังหวะระหว่างที่มีผู้ถามรอคำตอบ
+var _speak_box: StyleBoxFlat
+var _speak_glow: Tween
 ## ผู้ถาม (เช่น มิวรา) ที่โผล่มาถามคำตอบในห้อง — ว่าง = เอ่ยต่อหน้าวงเวท/ประตูตรง ๆ
 var _ask_row: HBoxContainer
 var _ask_portrait: TextureRect
@@ -115,14 +119,19 @@ func _ready() -> void:
 
 ## วางห้องในช่องว่างกลางฉาก (ระหว่างแผงซ้าย-ขวา เหนือ Terminal)
 func place_in_stage() -> void:
-	anchor_left = 0.285
-	anchor_right = 0.715
-	anchor_top = 0.12
-	anchor_bottom = 0.63
-	offset_left = 0
-	offset_right = 0
-	offset_top = 0
-	offset_bottom = 0
+	place_on_stage(self)
+
+
+## ช่องเดียวกับห้อง สำหรับสิ่งที่ต้องทับห้องพอดี (เช่น การ์ดผลของขั้น)
+static func place_on_stage(control: Control) -> void:
+	control.anchor_left = 0.285
+	control.anchor_right = 0.715
+	control.anchor_top = 0.12
+	control.anchor_bottom = 0.63
+	control.offset_left = 0
+	control.offset_right = 0
+	control.offset_top = 0
+	control.offset_bottom = 0
 
 
 func update_room(game: RoomGame, items: Array[Dictionary], branch: String) -> void:
@@ -889,12 +898,41 @@ func set_speaking(active: bool, asker: Dictionary = {}) -> void:
 	if not changed:
 		return
 	_speak_bar.visible = active
+	# เรืองเฉพาะตอนมีผู้ถามรอคำตอบเดี๋ยวนั้น — ช่องเอ่ยคำของผนึกเปิดค้างไว้ให้ผู้เล่นไปสืบคำตอบก่อน
+	_set_speak_glow(not _asker.is_empty())
 	if active:
 		_speak_bar.modulate.a = 0.0
 		create_tween().tween_property(_speak_bar, "modulate:a", 1.0, 0.3)
 		if not _asker.is_empty():
 			_asker_talk(str(_asker.get("question", "")))
 			_speak_input.grab_focus.call_deferred()
+
+
+## ชื่อช่องพิมพ์คำตอบที่แสดงอยู่ (ใช้อ้างถึงในข้อความอื่นให้ตรงกับที่ผู้เล่นเห็น)
+func speak_title() -> String:
+	return _speak_title.text
+
+
+## ใส่คำที่ผู้เล่นพิมพ์ผิดที่ (ในวงร่ายเวท) ลงช่องคำตอบแล้วย้ายเคอร์เซอร์มาให้ — ยังไม่ส่ง ผู้เล่นกด Enter เอง
+func offer_speech(word: String) -> void:
+	_speak_input.text = word
+	_speak_input.caret_column = word.length()
+	_speak_input.grab_focus.call_deferred()
+	_speak_bar.pivot_offset = _speak_bar.size * 0.5
+	var tween := create_tween()
+	tween.tween_property(_speak_bar, "scale", Vector2.ONE * 1.03, 0.1)
+	tween.tween_property(_speak_bar, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _set_speak_glow(on: bool) -> void:
+	if _speak_glow != null and _speak_glow.is_valid():
+		_speak_glow.kill()
+	_speak_box.shadow_color.a = 0.0
+	if not on:
+		return
+	_speak_glow = create_tween().set_loops()
+	_speak_glow.tween_property(_speak_box, "shadow_color:a", 0.55, 0.6).set_trans(Tween.TRANS_SINE)
+	_speak_glow.tween_property(_speak_box, "shadow_color:a", 0.1, 0.6).set_trans(Tween.TRANS_SINE)
 
 
 ## ผู้ถามพูดตอบ (เช่น ตอบผิด มิวราทัก) — ไม่มีผู้ถามก็ไม่ทำอะไร
@@ -924,7 +962,7 @@ func _apply_asker() -> void:
 	_speak_title.text = "✦ ตอบ%s" % str(_asker.get("name", "")) if asking else "✦ เอ่ยคำ"
 	_speak_button.text = "ตอบ" if asking else "เอ่ย"
 	_speak_input.placeholder_text = str(_asker.get("placeholder", "พิมพ์คำตอบ แล้วกด Enter")) if asking \
-		else "พิมพ์คำที่จะเอ่ยต่อหน้าวงเวท/ประตู แล้วกด Enter (เอ่ยผิดพลังจะสะท้อนกลับ)"
+		else SPEAK_PLACEHOLDER
 	_ask_name.text = str(_asker.get("name", ""))
 
 
@@ -968,13 +1006,13 @@ func _build_speak_bar(root: Control) -> void:
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(22)
 	style.content_margin_left = 16
-	style.content_margin_right = 8
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
+	style.content_margin_right = 12
+	style.content_margin_top = 8
+	style.content_margin_bottom = 10
 	_speak_bar.add_theme_stylebox_override("panel", style)
 	root.add_child(_speak_bar)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 2)
+	column.add_theme_constant_override("separation", 6)
 	_speak_bar.add_child(column)
 	_build_ask_row(column)
 	var row := HBoxContainer.new()
@@ -987,20 +1025,31 @@ func _build_speak_bar(root: Control) -> void:
 	_speak_title = title
 	_speak_input = LineEdit.new()
 	_speak_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_speak_input.placeholder_text = "พิมพ์คำที่จะเอ่ยต่อหน้าวงเวท/ประตู แล้วกด Enter (เอ่ยผิดพลังจะสะท้อนกลับ)"
-	_speak_input.add_theme_font_size_override("font_size", 18)
+	_speak_input.placeholder_text = SPEAK_PLACEHOLDER
+	_speak_input.custom_minimum_size = Vector2(0, 48)
+	_speak_input.keep_editing_on_text_submit = true # ตอบผิดแล้วพิมพ์ใหม่ได้เลย ไม่ต้องคลิกช่องซ้ำ
+	_speak_input.add_theme_font_size_override("font_size", 20)
 	if _font_regular != null:
 		_speak_input.add_theme_font_override("font", _font_regular)
 	_speak_input.add_theme_color_override("font_color", Color("fff3d6"))
-	_speak_input.add_theme_color_override("font_placeholder_color", Color(1, 1, 1, 0.4))
-	var empty := StyleBoxEmpty.new()
-	_speak_input.add_theme_stylebox_override("normal", empty)
-	_speak_input.add_theme_stylebox_override("focus", empty)
+	_speak_input.add_theme_color_override("font_placeholder_color", Color(1, 1, 1, 0.6))
+	# ต้องดูออกว่าเป็น "ช่องกรอก" ไม่ใช่ข้อความ: พื้นเข้ม ขอบทอง และเรืองแสง
+	_speak_box = StyleBoxFlat.new()
+	_speak_box.bg_color = Color(0.03, 0.02, 0.06, 1.0)
+	_speak_box.border_color = Color("ffd36b")
+	_speak_box.set_border_width_all(2)
+	_speak_box.set_corner_radius_all(10)
+	_speak_box.content_margin_left = 14
+	_speak_box.content_margin_right = 14
+	_speak_box.shadow_color = Color(Color("ffd36b"), 0.0)
+	_speak_box.shadow_size = 9
+	_speak_input.add_theme_stylebox_override("normal", _speak_box)
+	_speak_input.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	_speak_input.text_submitted.connect(_submit_speech)
 	row.add_child(_speak_input)
 	var button := Button.new()
 	button.text = "เอ่ย"
-	button.custom_minimum_size = Vector2(90, 38)
+	button.custom_minimum_size = Vector2(90, 48)
 	button.add_theme_font_size_override("font_size", 18)
 	if _font_bold != null:
 		button.add_theme_font_override("font", _font_bold)
@@ -1030,7 +1079,7 @@ func _build_ask_row(column: VBoxContainer) -> void:
 	_ask_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_ask_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_ask_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_ask_portrait.custom_minimum_size = Vector2(70, 122)
+	_ask_portrait.custom_minimum_size = Vector2(70, 104)
 	_ask_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ask_row.add_child(_ask_portrait)
 	var bubble := PanelContainer.new()

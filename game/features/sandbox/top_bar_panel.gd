@@ -16,6 +16,8 @@ var _btn_finish: Button
 var _timer_pill: PanelContainer
 var _clock_icon: TextureRect
 var _timer_label: Label
+## สไตล์ตั้งต้นของปุ่มออก (เก็บไว้คืนค่าหลังลดความเด่น)
+var _finish_styles: Dictionary = {}
 
 
 func _ready() -> void:
@@ -55,6 +57,17 @@ func set_finish_button_text(new_text: String) -> void:
 func set_finish_button_visible(is_vis: bool) -> void:
 	if _btn_finish != null:
 		_btn_finish.visible = is_vis
+
+
+## ลดความเด่นของปุ่มออก ไม่ให้แย่งสายตาจากปุ่มไปต่อตอนจบขั้น (กดออกตรงนี้ = ไม่ได้ไปต่อ)
+func set_finish_button_quiet(quiet: bool) -> void:
+	if _btn_finish == null:
+		return
+	for state in ["normal", "hover", "pressed"]:
+		if not _finish_styles.has(state):
+			_finish_styles[state] = _btn_finish.get_theme_stylebox(state)
+		_btn_finish.add_theme_stylebox_override(state,
+				SandboxThemeTokens.create_button_style() if quiet else _finish_styles[state])
 
 
 func set_timer_visible(is_vis: bool) -> void:

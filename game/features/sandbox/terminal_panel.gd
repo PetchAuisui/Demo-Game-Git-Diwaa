@@ -4,6 +4,8 @@ extends PanelContainer
 ## Matches the authentic Git-Diwaa Checkpoint-01 visual style and behaviors.
 
 signal command_submitted(command: String)
+## กด Enter ทั้งที่ช่องพิมพ์ว่าง (จบขั้นแล้วใช้แทนการกดปุ่มไปต่อ)
+signal empty_submitted
 
 const THAI_LOG_FONT_PATH := "res://assets/fonts/ChakraPetch-Regular.ttf"
 const THAI_LOG_FONT_SIZE := 22
@@ -42,6 +44,7 @@ func _ready() -> void:
 	_title_label.text = window_title
 	_prompt_label.text = prompt_prefix
 
+	_input_edit.keep_editing_on_text_submit = true # พิมพ์ต่อได้ทันทีหลัง Enter (help, files, Enter เปล่า) ไม่ต้องคลิกช่องซ้ำ
 	_input_edit.text_submitted.connect(func(_text: String) -> void: _submit_from_input())
 	_enter_button.pressed.connect(_submit_from_input)
 	_input_edit.gui_input.connect(_on_input_gui_input)
@@ -67,6 +70,7 @@ func _submit_from_input() -> void:
 
 	var command := _input_edit.text.strip_edges()
 	if command.is_empty():
+		empty_submitted.emit()
 		return
 
 	_input_edit.clear()
