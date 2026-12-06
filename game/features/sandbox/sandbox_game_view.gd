@@ -20,6 +20,10 @@ const DEV_COMMANDS: Array[String] = [
 ]
 ## วงร่ายเวทในภารกิจรับเฉพาะคาถา Git (P9) — บรรทัดอื่นได้ข้อความนี้แทน
 const MISSION_GIT_ONLY_MESSAGE := "วงร่ายเวทรับเฉพาะคาถา Git — การอ่าน การเอ่ยคำ และการแก้อักขระทำในห้อง"
+## คำสั่ง UI ของ sandbox อิสระ: พิมพ์ในภารกิจแล้วไม่ใช่คำตอบของใคร อย่าย้ายไปช่องตอบ
+const UI_WORDS: Array[String] = [
+	"write", "cat", "delete", "files", "spells", "spellbook", "sandbox-reset", "exit", "quit", "help", "clear", "ls",
+]
 const MISSION_HELP_TEXT := "พิมพ์คาถา Git ในวงร่ายเวท · คลิกของในห้องเพื่ออ่าน · ช่อง ✦ เอ่ยคำ · ปุ่มคำใบ้ · ↺ เริ่มขั้นนี้ใหม่"
 ## ไม่มี Git ในเครื่อง: ภารกิจเล่นด้วย Mock ไม่ได้ (ด่านผ่านไม่ได้) ต้องบอกผู้เล่นตรง ๆ
 const GIT_REQUIRED_MESSAGE := "ต้องติดตั้ง Git ก่อนเล่น (ดาวน์โหลดที่ git-scm.com) แล้วเปิดเกมใหม่"
@@ -45,6 +49,10 @@ var _terminal_panel: TerminalPanel
 var _remote_repo_button: RemoteRepoButton
 var _mission: LevelMission
 var _mission_panel: LevelMissionPanel
+## การ์ดกลางห้องตอนจบขั้น: ปุ่มไปต่อ / ลองใหม่
+var _result_card: MissionResultCard
+## ฉากรับเศษคัมภีร์ที่กำลังเล่นอยู่ (การ์ดไปต่อรอให้จบก่อน)
+var _ceremony: FragmentCeremony
 var _spell_overlay: SpellEffectOverlay
 ## มินิเกมห้อง (null = ด่านนี้ไม่มีมินิเกม)
 var _room: RoomGame
@@ -64,6 +72,9 @@ var _scroll_reader: ScrollReaderView
 ## จำนวนครั้งที่ผู้เล่นร่ายพลาดติดกันในเป้าหมายปัจจุบัน (ครบ 2 ครั้ง มิวราช่วยใบ้เอง)
 var _mistakes := 0
 const MIURA_HINT_AFTER := 2
+## เว้นจังหวะให้เห็นผลของคาถาสุดท้ายในห้อง ก่อนการ์ดผลขึ้นมาทับ (วินาที)
+const COMPLETE_CARD_DELAY := 1.4
+const FAILED_CARD_DELAY := 0.8
 var _leave_confirm_dialog: ConfirmationDialog
 var _leave_confirm_message: Label
 
@@ -182,6 +193,7 @@ func _wire_events() -> void:
 	_remote_repo_button.pressed.connect(_on_repo_pressed)
 	_git_graph_panel.add_header_action(_remote_repo_button)
 	_terminal_panel.command_submitted.connect(_on_command_submitted)
+	_terminal_panel.empty_submitted.connect(_on_empty_submitted)
 	_files_panel.open_file_requested.connect(_on_open_file_requested)
 	_files_panel.save_file_requested.connect(_on_save_file_requested)
 	_files_panel.create_file_requested.connect(_on_create_file_requested)
@@ -238,10 +250,10 @@ func _setup_mission() -> void:
 	_dock_mission_panel_above_files()
 	_mission_panel.setup(_mission)
 	_apply_contextual_panels()
-	_mission_panel.continue_pressed.connect(_on_mission_continue)
 	_mission_panel.retry_pressed.connect(_on_room_retry)
 	_mission_panel.spellbook_pressed.connect(_open_spellbook)
 	_setup_room()
+	_setup_result_card()
 	_update_mission_prompt()
 
 	if _mission.time_limit > 0.0:
@@ -341,6 +353,16 @@ func _setup_room() -> void:
 		_room_view.spoken.connect(func(word: String) -> void: _handle_say_command("say " + word))
 		move_child(_room_view, _spell_overlay.get_index())
 	_room_view.set_fragments(_fragments_owned, FragmentLedger.for_level(_mission.level_number) > 0)
+
+
+## การ์ดผลอยู่เหนือห้องแต่ใต้แผงและหน้าต่างอื่น (สมุดคาถา, หน้ากระดาษ, ฉากรับเศษ)
+func _setup_result_card() -> void:
+	_result_card = MissionResultCard.new()
+	add_child(_result_card)
+	RoomView.place_on_stage(_result_card)
+	move_child(_result_card, _top_bar.get_index())
+	_result_card.continue_pressed.connect(_on_mission_continue)
+	_result_card.retry_pressed.connect(_on_room_retry)
 
 
 func _workspace_paths() -> Array[String]:
@@ -478,7 +500,10 @@ func _check_room_defeat() -> void:
 		return
 	_level_timer_active = false
 	_terminal_panel.set_executing(true)
-	_mission_panel.show_failed("พลังของนายหมดลง… หอคอยส่งนายกลับไปเริ่มชั้นนี้ใหม่")
+	var message := "พลังของนายหมดลง… หอคอยส่งนายกลับไปเริ่มชั้นนี้ใหม่"
+	_mission_panel.show_failed(message)
+	_top_bar.set_finish_button_quiet(true)
+	_result_card.show_failed(message, FAILED_CARD_DELAY)
 
 
 ## เริ่มขั้นนี้ใหม่ (แพ้แล้วกดลองใหม่ หรือกด ↺ ระหว่างเล่นแล้วยืนยัน): สร้างพื้นที่ใหม่ ทำ setup ซ้ำ
@@ -499,6 +524,8 @@ func _on_room_retry() -> void:
 		return
 	_retrying = true
 	_terminal_panel.set_executing(true)
+	_result_card.dismiss()
+	_top_bar.set_finish_button_quiet(false)
 	_terminal_panel.clear_output()
 	_terminal_panel.append_info("หอคอยสร้างชั้นนี้ขึ้นใหม่...")
 	var result := await _sandbox_service.reset()
@@ -555,7 +582,12 @@ func _dock_mission_panel_above_files() -> void:
 
 
 ## ภารกิจปัจจุบันแสดงเป็นข้อความจางในช่องพิมพ์ของเทอร์มินัล (ครบแล้วไม่แสดง)
+## มีผู้ถามรอคำตอบในห้อง: ช่องนี้ต้องชี้ไปที่ช่องตอบ ไม่ใช่ชวนให้พิมพ์คำตอบลงตรงนี้
 func _update_mission_prompt() -> void:
+	var asker := _mission.current_asker()
+	if not asker.is_empty() and _room_view != null:
+		_terminal_panel.set_input_placeholder("พิมพ์คำตอบในช่อง \"ตอบ%s\" ด้านบน (ตรงนี้ไว้ร่ายคาถา)" % str(asker.get("name", "")))
+		return
 	_terminal_panel.set_input_placeholder(str(_mission.current_objective().get("text", "")))
 
 
@@ -606,8 +638,21 @@ func _show_complete_after_scene() -> void:
 		await get_tree().create_timer(wait, true, false, true).timeout
 		if _is_leaving or not is_inside_tree():
 			return
-	_mission_panel.show_complete(_mission.success_text, _mission_continue_label())
+	_mission_panel.show_complete(_mission.success_text)
 	_celebrate_fragment(_mission.success_text)
+	var delay := COMPLETE_CARD_DELAY
+	if is_instance_valid(_ceremony) and not _ceremony.is_queued_for_deletion():
+		await _ceremony.finished
+		delay = 0.0
+	# เป้าหมายสุดท้ายเป็นการอ่าน: ให้อ่านจบและปิดหน้ากระดาษก่อน
+	if _scroll_reader != null and _scroll_reader.visible:
+		await _scroll_reader.closed
+		delay = 0.0
+	if _is_leaving or not is_inside_tree() or not _mission.is_complete(): # เริ่มขั้นใหม่ระหว่างรอ
+		return
+	_top_bar.set_finish_button_quiet(true)
+	_terminal_panel.set_input_placeholder("ผ่านแล้ว! กด Enter เพื่อไปต่อ")
+	_result_card.show_complete(_mission.success_text, delay)
 
 
 ## เนื้อเรื่องประกาศว่าได้รับเศษคัมภีร์ → ฉากรับเศษ (ครั้งเดียวต่อชิ้น) และตัวนับในห้องเพิ่มขึ้น
@@ -617,13 +662,19 @@ func _celebrate_fragment(text: String) -> void:
 		return
 	_celebrated[number] = true
 	_fragments_owned = maxi(_fragments_owned, number)
-	FragmentCeremony.play(self, number, _fragments_owned)
+	_ceremony = FragmentCeremony.play(self, number, _fragments_owned)
 	if _room_view != null:
 		_room_view.set_fragments(_fragments_owned, true, true)
 
 
-func _mission_continue_label() -> String:
-	return "ไปต่อ"
+## Enter เปล่าในวงร่ายเวท: ปิดฉากรับเศษ หรือกดปุ่มบนการ์ดผล (ผู้เล่นไม่ต้องย้ายมือไปคลิก)
+func _on_empty_submitted() -> void:
+	if _mission == null or not _mission.is_complete():
+		return
+	if is_instance_valid(_ceremony):
+		_ceremony.close()
+	elif _result_card != null:
+		_result_card.activate()
 
 
 ## ทำภารกิจครบ -> กลับหน้าบทสนทนาช่วงถัดไปของด่านเดิม (ขั้น 1 -> ช่วง 1, ขั้น 2 -> ช่วง 2)
@@ -823,6 +874,8 @@ func _on_command_submitted(command: String) -> void:
 
 	# ภารกิจ: วงร่ายเวทรับเฉพาะคาถา Git (+ help) — อ่าน เอ่ยคำ แก้อักขระ ทำในห้อง (P9) และไม่มีคำสั่งทดสอบ
 	if in_mission and not accepted:
+		if _offer_answer_to_room(trimmed):
+			return
 		_terminal_panel.append_info(MISSION_GIT_ONLY_MESSAGE)
 		return
 
@@ -855,7 +908,7 @@ func _on_command_submitted(command: String) -> void:
 
 	if lower == "say" or lower.begins_with("say "):
 		# วงร่ายเวทไว้สำหรับคาถา Git เท่านั้น — การเอ่ยคำทำในห้อง
-		_terminal_panel.append_info("✦ การเอ่ยคำทำในห้อง: พิมพ์ในช่อง \"✦ เอ่ยคำ\" ใต้ห้อง (โผล่ขึ้นมาเมื่อวงเวท/ประตูรอคำตอบ) — วงร่ายเวทนี้ไว้ร่ายคาถา Git เท่านั้น")
+		_terminal_panel.append_info("✦ การเอ่ยคำทำในห้อง: พิมพ์ในช่อง \"✦ เอ่ยคำ\" ในห้องด้านบน (โผล่ขึ้นมาเมื่อวงเวท/ประตูรอคำตอบ) — วงร่ายเวทนี้ไว้ร่ายคาถา Git เท่านั้น")
 		return
 
 	if lower == "sandbox-reset":
@@ -969,6 +1022,35 @@ static func help_text(in_mission: bool, is_debug: bool) -> String:
 	if is_debug:
 		text += "\n\nคำสั่งทดสอบ (debug build): cutscene <central|ending>, level 16"
 	return text
+
+
+## โลกรอคำตอบอยู่ แต่ผู้เล่นพิมพ์คำตอบลงวงร่ายเวท: ย้ายคำไปใส่ช่องตอบในห้องให้ ผู้เล่นกด Enter ส่งเอง
+## ไม่นับเป็นการกระทำ (ศัตรูไม่ขยับ) เพราะพิมพ์ผิดที่ไม่ใช่การร่ายผิด
+func _offer_answer_to_room(typed: String) -> bool:
+	if _mission == null or _room_view == null or _room == null or _room.is_failed():
+		return false
+	if not _mission.expects_say():
+		return false
+	var word := misplaced_answer(typed)
+	if word.is_empty():
+		return false
+	_room_view.offer_speech(word)
+	_terminal_panel.append_info("คำตอบต้องพิมพ์ในช่อง \"%s\" ด้านบน — ย้าย \"%s\" ไปใส่ให้แล้ว กด Enter อีกครั้งเพื่อส่ง" % [_room_view.speak_title(), word])
+	return true
+
+
+## คำตอบที่พิมพ์ผิดที่ในวงร่ายเวท — "" = เป็นคาถา (หรือคาถาที่สะกดผิด) ให้ Git ตอบตามปกติ
+## นับเฉพาะคำเดียว (aurora, say aurora) หรือข้อความที่ขึ้นต้นด้วยตัวเลข (2.39.5 (Apple Git-154) → 2.39.5)
+static func misplaced_answer(typed: String) -> String:
+	var tokens := LevelMission.tokenize(typed)
+	if tokens.size() == 2 and tokens[0].to_lower() == "say":
+		return tokens[1]
+	if tokens.is_empty() or tokens[0].is_empty() or tokens[0].to_lower().begins_with("git") \
+			or UI_WORDS.has(tokens[0].to_lower()):
+		return ""
+	if tokens.size() == 1 or tokens[0][0].is_valid_int():
+		return tokens[0]
+	return ""
 
 
 ## คาถาที่ "ไม่สำเร็จ" เพราะมิติปะทะ (merge conflict) — Git จริงเขียนบรรทัด CONFLICT ลง stdout
