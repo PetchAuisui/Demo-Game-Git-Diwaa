@@ -57,12 +57,12 @@ func _ready() -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
-		_close()
+		close()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.pressed and (event as InputEventKey).keycode in [KEY_ENTER, KEY_ESCAPE, KEY_SPACE]:
-		_close()
+		close()
 		get_viewport().set_input_as_handled()
 
 
@@ -98,7 +98,7 @@ func _run() -> void:
 	text.tween_property(_quote, "visible_ratio", 1.0, clampf(_quote.text.length() * 0.05, 0.6, 1.6))
 	text.tween_callback(_light_slots)
 	text.tween_interval(HOLD_SECONDS)
-	text.tween_callback(_close)
+	text.tween_callback(close)
 
 
 ## ช่องเก็บเศษ FragmentLedger.TOTAL ช่อง: ที่มีอยู่แล้วเป็นทอง ชิ้นใหม่กะพริบแล้วติดสว่าง
@@ -145,7 +145,7 @@ func _light_slots() -> void:
 	PixelFx.spawn(_fx, "stage_sparkle", at, _unit() * 0.6)
 
 
-func _close() -> void:
+func close() -> void:
 	if _closing:
 		return
 	_closing = true

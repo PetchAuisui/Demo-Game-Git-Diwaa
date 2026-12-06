@@ -2,13 +2,13 @@ class_name LevelMissionPanel
 extends PanelContainer
 
 ## แผงภารกิจของด่านที่แสดงทับพื้นที่กลางของ Sandbox: ขั้นที่ ชื่อภารกิจ เรื่องย่อ
-## เช็กลิสต์ภารกิจ ข้อความตอบกลับเมื่อพิมพ์ผิด ปุ่มคำใบ้ ปุ่ม ↺ เริ่มขั้นนี้ใหม่ (ระหว่างเล่น) และปุ่มไปต่อเมื่อทำครบ
+## เช็กลิสต์ภารกิจ ข้อความตอบกลับเมื่อพิมพ์ผิด ปุ่มคำใบ้ และปุ่ม ↺ เริ่มขั้นนี้ใหม่ (ระหว่างเล่น)
+## ปุ่มไปต่อ/ลองใหม่ตอนจบขั้นไม่ได้อยู่ที่นี่ แต่อยู่บนการ์ดกลางห้อง (MissionResultCard) ที่ผู้เล่นมองเห็นทันที
 ## ปุ่มคำใบ้เปิดทีละระดับ (แผน §4.7): กดครั้งแรก = ระดับ 1 กดอีกครั้ง = ระดับถัดไป เปิดครบแล้วกด = ซ่อน
 ## จำนวนระดับถูกตัดตาม Act แล้วใน LevelMission · เปลี่ยนเป้าหมายแล้วเริ่มนับระดับใหม่
 ## ไม่ตรวจคำสั่งเอง: รับ LevelMission มาแสดงและเรียก refresh() เมื่อสถานะเปลี่ยน
 
-signal continue_pressed
-## เริ่มขั้นนี้ใหม่: แพ้ในมินิเกมห้อง (หัวใจหมด) แล้วกดลองใหม่ หรือกดปุ่ม ↺ ระหว่างเล่นแล้วยืนยัน
+## เริ่มขั้นนี้ใหม่: กดปุ่ม ↺ ระหว่างเล่นแล้วยืนยัน
 signal retry_pressed
 ## เปิดสมุดคาถา (คาถาที่เรียนมาแล้ว)
 signal spellbook_pressed
@@ -35,10 +35,8 @@ var _hint_button: Button
 var _hint_label: Label
 var _hint_button_text: Label
 var _feedback_label: Label
-var _complete_box: VBoxContainer
 var _complete_label: Label
-var _continue_button: Button
-## ปุ่ม ↺ บนหัวแผง แสดงตลอดระหว่างเล่นขั้น (ซ่อนเมื่อขั้นจบ — ตอนแพ้ใช้ปุ่มลองใหม่ในกล่องผลแทน)
+## ปุ่ม ↺ บนหัวแผง แสดงตลอดระหว่างเล่นขั้น (ซ่อนเมื่อขั้นจบ — ตอนแพ้ใช้ปุ่มลองใหม่บนการ์ดผลแทน)
 var _restart_button: Button
 ## สร้างตอนกดครั้งแรก (ต้องอยู่ใน scene tree แล้วจึงจัดสไตล์ได้)
 var _restart_dialog: ConfirmationDialog
@@ -49,9 +47,6 @@ var _hint_level := 0
 var _hint_objective_id := ""
 ## ระดับสูงสุดที่ผู้เล่นเคยเปิดในขั้นนี้ (ไม่ลดลงเมื่อซ่อน/เปลี่ยนเป้าหมาย)
 var _max_hint_level_opened := 0
-var _retry_mode := false
-## กดปุ่มลองใหม่ (ตอนแพ้) ไปแล้ว — ดับเบิลคลิก/Enter ซ้ำต้องไม่ส่ง retry_pressed อีกจนกว่าจะแสดงกล่องผลใหม่
-var _retry_sent := false
 
 
 func _init() -> void:
@@ -82,8 +77,7 @@ func setup(mission: LevelMission) -> void:
 	_hint_level = 0
 	_hint_objective_id = ""
 	_max_hint_level_opened = 0
-	_retry_mode = false
-	_complete_box.visible = false
+	_complete_label.visible = false
 	_feedback_label.text = ""
 	_feedback_label.visible = false
 	refresh()
@@ -117,7 +111,7 @@ func refresh() -> void:
 	var levels := _current_hints()
 	_hint_level = mini(_hint_level, levels.size())
 	_hint_button.visible = not finished
-	_restart_button.visible = not finished and not _complete_box.visible
+	_restart_button.visible = not finished and not _complete_label.visible
 	_hint_button_text.text = "คำใบ้" if _hint_level == 0 or levels.size() <= 1 \
 			else "คำใบ้ %d/%d" % [_hint_level, levels.size()]
 	_hint_label.visible = _hint_level > 0 and not finished
@@ -169,29 +163,24 @@ func show_feedback(text: String, is_error: bool = false) -> void:
 	_feedback_tween.tween_property(_feedback_label, "modulate:a", 0.0, 0.6)
 
 
-func show_complete(message: String, button_text: String) -> void:
-	_retry_mode = false
-	_retry_sent = false
-	_continue_button.disabled = false
+## จบขั้น: แทนเช็กลิสต์ด้วยข้อความสรุปสั้น ๆ
+func show_complete(message: String) -> void:
 	_complete_label.add_theme_color_override("font_color", DONE_COLOR)
 	_hint_level = 0
 	_complete_label.text = message
-	_continue_button.text = button_text
-	_complete_box.visible = true
+	_complete_label.visible = true
 	_rows_box.visible = false # ติ๊กครบแล้ว ใช้ข้อความสำเร็จแทน เพื่อไม่ให้แผงสูงจนดันแผง Files ลงไปใต้เทอร์มินัล
 	_hint_button.visible = false
 	_restart_button.visible = false
 	_hint_label.visible = false
 	show_feedback("")
-	_complete_box.modulate.a = 0.0
-	create_tween().tween_property(_complete_box, "modulate:a", 1.0, 0.35)
-	_continue_button.grab_focus.call_deferred()
+	_complete_label.modulate.a = 0.0
+	create_tween().tween_property(_complete_label, "modulate:a", 1.0, 0.35)
 
 
-## แพ้ในมินิเกมห้อง: แสดงข้อความสีแดงและปุ่มเริ่มชั้นนี้ใหม่ (ใช้กล่องเดียวกับตอนสำเร็จ)
-func show_failed(message: String, button_text: String = "ลองชั้นนี้ใหม่") -> void:
-	show_complete(message, button_text)
-	_retry_mode = true
+## แพ้ในมินิเกมห้อง: ข้อความสรุปเป็นสีแดง
+func show_failed(message: String) -> void:
+	show_complete(message)
 	_complete_label.add_theme_color_override("font_color", SandboxThemeTokens.ERROR_TEXT)
 
 
@@ -341,31 +330,10 @@ func _build() -> void:
 	_restart_button.pressed.connect(_on_restart_pressed)
 	root.add_child(_restart_button)
 
-	_complete_box = VBoxContainer.new()
-	_complete_box.visible = false
-	_complete_box.add_theme_constant_override("separation", 8)
-	root.add_child(_complete_box)
 	_complete_label = _make_label(22, DONE_COLOR, true)
 	_complete_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_complete_box.add_child(_complete_label)
-	_continue_button = Button.new()
-	_continue_button.custom_minimum_size = Vector2(0, 44)
-	_continue_button.add_theme_font_size_override("font_size", 20)
-	_continue_button.add_theme_stylebox_override("normal", _flat(Color(0.12, 0.42, 0.3, 0.96), 8))
-	_continue_button.add_theme_stylebox_override("hover", _flat(Color(0.16, 0.54, 0.38, 1.0), 8))
-	_continue_button.add_theme_stylebox_override("pressed", _flat(Color(0.1, 0.34, 0.24, 1.0), 8))
-	if _font_bold != null:
-		_continue_button.add_theme_font_override("font", _font_bold)
-	_continue_button.pressed.connect(func() -> void:
-		if _retry_mode:
-			if _retry_sent:
-				return
-			_retry_sent = true
-			_continue_button.disabled = true
-			retry_pressed.emit()
-		else:
-			continue_pressed.emit())
-	_complete_box.add_child(_continue_button)
+	_complete_label.visible = false
+	root.add_child(_complete_label)
 
 
 func _build_row(text: String, done: bool, is_current: bool) -> Control:
@@ -418,14 +386,6 @@ func _make_label(font_size: int, color: Color, bold: bool) -> Label:
 	if font != null:
 		label.add_theme_font_override("font", font)
 	return label
-
-
-static func _flat(color: Color, radius: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(radius)
-	style.set_content_margin_all(8)
-	return style
 
 
 ## ช่องติ๊กวาดเอง (วงกลม + ขีดถูก) ไม่พึ่งว่าฟอนต์มีอักขระ ✓
