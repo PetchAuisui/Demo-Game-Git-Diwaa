@@ -14,7 +14,9 @@ config/name="Git-Diwaa"
 config/description="Git-Diwaa: Real Git Learning Sandbox Game"
 run/main_scene="res://features/auth/auth_view.tscn"
 config/features=PackedStringArray("4.7")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
+config/macos_native_icon="res://icon.icns"
+config/windows_native_icon="res://icon.ico"
 
 [autoload]
 
