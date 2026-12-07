@@ -2,12 +2,20 @@ class_name GameProgressManager
 extends RefCounted
 
 ## ระบบจัดการการบันทึกความคืบหน้าของผู้เล่น (Player Progress Manager)
-## บันทึกสถานะลงใน user://game_progress.cfg
+## บันทึกแยกตามผู้เล่น: user://saves/<slot>/game_progress.cfg (PlayerSession เรียก set_player_slot ทุกครั้งที่ผู้เล่นเปลี่ยน)
+## debug build (รันจาก editor) ใช้ user://saves-dev แทน ด่านที่ปลดล็อกไว้ทดสอบจึงไม่ไปโผล่ในเกมตัวจริงบนเครื่องเดียวกัน
 ## - ตรวจสอบว่าผู้เล่นเคยดูคัตซีนเปิดตัวแล้วหรือไม่ (has_seen_intro_cutscene)
 ##   ถ้ายังไม่เคยดู -> บังคับดูคัตซีนเปิดตัว (cut_scence_normal.tscn)
 ##   ถ้าเคยดูแล้ว -> กด START จะพาเข้าสู่หน้าเลือกรวมด่าน (level_select_view.tscn) ทันที
 
-const SAVE_PATH := "user://game_progress.cfg"
+const SAVE_FILE := "game_progress.cfg"
+const RELEASE_SAVE_ROOT := "user://saves"
+const DEBUG_SAVE_ROOT := "user://saves-dev"
+## ยังไม่มีผู้เล่น (เช่น เปิดฉากตรง ๆ จาก editor)
+const NO_PLAYER_SLOT := "no_player"
+## ไฟล์เซฟรวมของ v1.0.2 และก่อนหน้า ที่ทุกคนในเครื่องใช้ร่วมกัน (อ่านอย่างเดียว ดู import_legacy_save)
+const LEGACY_SAVE_PATH := "user://game_progress.cfg"
+const LEGACY_IMPORTED_MARK := "legacy_imported"
 const SECTION_PROGRESS := "progress"
 const KEY_INTRO_SEEN := "has_seen_intro_cutscene"
 const SECTION_LEVELS := "levels_cleared"
@@ -118,24 +126,89 @@ static func clear_level_timer(level_num: int = -1) -> void:
 
 
 static var _cached_cfg: ConfigFile = null
+static var _save_root: String = default_save_root(OS.is_debug_build())
+static var _player_slot: String = NO_PLAYER_SLOT
+
+
+static func default_save_root(is_debug: bool) -> String:
+	return DEBUG_SAVE_ROOT if is_debug else RELEASE_SAVE_ROOT
+
+
+static func save_path_for(slot: String) -> String:
+	return _save_root.path_join(slot).path_join(SAVE_FILE)
+
+
+## เปลี่ยนไปใช้เซฟของผู้เล่นคนนี้ ("" = ไม่มีผู้เล่น) คนเดิมเรียกซ้ำไม่มีผล สถานะระหว่างฉากจึงไม่หายตอนเน็ตหลุดกลางด่าน
+static func set_player_slot(slot: String) -> void:
+	var next := NO_PLAYER_SLOT if slot.is_empty() else slot
+	if next == _player_slot:
+		return
+	_player_slot = next
+	_cached_cfg = null
+	_reset_transient_state()
+
+
+## ย้ายเซฟรวมแบบเก่าให้เจ้าของ (ผู้เล่นคนล่าสุดของเวอร์ชันเก่า) ครั้งเดียวต่อเครื่อง ไฟล์เก่าไม่ถูกแก้หรือลบ
+## earned_only = เอาเฉพาะด่านที่เล่นผ่านจริง (ดู earned_progress)
+static func import_legacy_save(owner_slot: String, legacy_path: String = LEGACY_SAVE_PATH, earned_only: bool = not OS.is_debug_build()) -> void:
+	var mark_path := _save_root.path_join(LEGACY_IMPORTED_MARK)
+	if FileAccess.file_exists(mark_path) or not FileAccess.file_exists(legacy_path):
+		return
+	if not owner_slot.is_empty() and not FileAccess.file_exists(save_path_for(owner_slot)):
+		var legacy := ConfigFile.new()
+		if legacy.load(legacy_path) != OK:
+			push_warning("[GameProgressManager] Could not read the old save %s." % legacy_path)
+			return
+		# บันทึกไม่สำเร็จ: ยังไม่ทำเครื่องหมาย เปิดเกมครั้งหน้าจะลองใหม่
+		if not _write_config(earned_progress(legacy) if earned_only else legacy, save_path_for(owner_slot)):
+			return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_save_root))
+	var mark := FileAccess.open(mark_path, FileAccess.WRITE)
+	if mark != null:
+		mark.close()
+
+
+## ความคืบหน้าที่เล่นผ่านจริงจากเซฟแบบเก่า: ไล่จากด่าน 1 จนเจอด่านที่ไม่ได้ผ่านหรือไม่มีคะแนน
+## record_level_clear บันทึกคะแนนทุกครั้งตั้งแต่ก่อน v1.0.0 ด่านที่ "ผ่าน" แต่ไม่มีคะแนนจึงมาจากการปลดล็อกไว้ทดสอบ
+static func earned_progress(legacy: ConfigFile) -> ConfigFile:
+	var earned := ConfigFile.new()
+	earned.set_value(SECTION_PROGRESS, KEY_INTRO_SEEN, legacy.get_value(SECTION_PROGRESS, KEY_INTRO_SEEN, false))
+	for i in range(1, TOTAL_LEVELS + 1):
+		var key := "level_%d" % i
+		if not legacy.get_value(SECTION_LEVELS, key, false) or int(legacy.get_value(SECTION_SCORES, key, 0)) <= 0:
+			break
+		for section: String in [SECTION_LEVELS, SECTION_STARS, SECTION_SCORES]:
+			if legacy.has_section_key(section, key):
+				earned.set_value(section, key, legacy.get_value(section, key))
+	return earned
+
 
 static func _get_config() -> ConfigFile:
 	if _cached_cfg == null:
 		_cached_cfg = ConfigFile.new()
-		if FileAccess.file_exists(SAVE_PATH):
-			var err := _cached_cfg.load(SAVE_PATH)
+		var save_path := save_path_for(_player_slot)
+		if FileAccess.file_exists(save_path):
+			var err := _cached_cfg.load(save_path)
 			if err != OK:
 				# ไฟล์เซฟเสีย/อ่านไม่ได้: สำรองไฟล์เดิมไว้ก่อน เพื่อไม่ให้การบันทึกครั้งถัดไปเขียนทับความคืบหน้าจนหายหมด
-				var abs_path := ProjectSettings.globalize_path(SAVE_PATH)
+				var abs_path := ProjectSettings.globalize_path(save_path)
 				var backup_err := DirAccess.copy_absolute(abs_path, abs_path + ".corrupt.bak")
 				push_warning("[GameProgressManager] Failed to load %s (error %d). Backup %s." % [
-					SAVE_PATH, err, "saved to game_progress.cfg.corrupt.bak" if backup_err == OK else "FAILED (error %d)" % backup_err])
+					save_path, err, "saved to game_progress.cfg.corrupt.bak" if backup_err == OK else "FAILED (error %d)" % backup_err])
 				_cached_cfg = ConfigFile.new()
 	return _cached_cfg
 
 static func _save_config() -> void:
 	if _cached_cfg != null:
-		_cached_cfg.save(SAVE_PATH)
+		_write_config(_cached_cfg, save_path_for(_player_slot))
+
+
+static func _write_config(cfg: ConfigFile, path: String) -> bool:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
+	var err := cfg.save(path)
+	if err != OK:
+		push_warning("[GameProgressManager] Could not save %s (error %d)." % [path, err])
+	return err == OK
 
 static func has_seen_intro_cutscene() -> bool:
 	return _get_config().get_value(SECTION_PROGRESS, KEY_INTRO_SEEN, false)
@@ -262,9 +335,20 @@ static func reset_progress() -> void:
 		cfg.set_value(SECTION_LEVELS, "level_%d" % i, false)
 		cfg.set_value(SECTION_STARS, "level_%d" % i, 0)
 		cfg.set_value(SECTION_SCORES, "level_%d" % i, 0)
-	cfg.save(SAVE_PATH)
 	_cached_cfg = cfg
+	_save_config()
+	_reset_transient_state()
+
+
+## ล้างสถานะที่ส่งต่อระหว่างฉาก (ไม่แตะไฟล์เซฟ)
+static func _reset_transient_state() -> void:
 	_selected_level_number = 1
 	_sandbox_return_scene = ""
 	_pending_mission_step = 0
 	_resume_dialogue_phase = -1
+	clear_level_timer()
+	_last_run_level = -1
+	_last_run_stars = 0
+	_last_run_score = 0
+	_last_run_prev_score = 0
+	_last_run_score_diff = 0
