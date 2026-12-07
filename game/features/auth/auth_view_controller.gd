@@ -864,7 +864,7 @@ func _on_go_guest_pressed() -> void:
 	get_tree().change_scene_to_file(PlayerSession.START_SCENE)
 
 
-## ข้อความบนลิงก์ guest: ถ้าเคยตั้งชื่อไว้ บอกชื่อที่จะใช้ และโชว์ลิงก์ "เปลี่ยนชื่อ"
+## ข้อความบนลิงก์ guest: ถ้าเคยตั้งชื่อไว้ บอกชื่อที่จะใช้ และโชว์ลิงก์ "ใช้ชื่ออื่น" (ชื่ออื่น = เซฟของคนละคน)
 func _refresh_guest_link() -> void:
 	var saved_name := GuestStore.load_name()
 	_change_guest_name_link.visible = not saved_name.is_empty()
