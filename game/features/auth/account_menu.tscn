@@ -137,5 +137,5 @@ custom_minimum_size = Vector2(308, 0)
 layout_mode = 2
 theme_override_fonts/font = ExtResource("4_regular")
 theme_override_font_sizes/font_size = 15
-text = "ความคืบหน้าที่เล่นแบบไม่ล็อกอินยังอยู่ในเครื่องนี้ กลับมาเล่นต่อได้จากหน้าเข้าสู่ระบบ"
+text = "ความคืบหน้าของชื่อนี้ยังอยู่ในเครื่องนี้ ใส่ชื่อเดิมเพื่อเล่นต่อ ชื่อใหม่จะเริ่มที่ด่าน 1"
 autowrap_mode = 3

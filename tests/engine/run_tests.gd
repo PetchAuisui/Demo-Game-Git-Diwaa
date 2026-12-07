@@ -62,6 +62,8 @@ func _run() -> void:
 	await _test("sandbox: dispose removes the attempt folder and nothing outside the workspace root", _t_attempt_cleanup)
 	await _test("level 1 mission step 1 accepts only the exact version spell", _t_level1_step1)
 	await _test("clear scoring: no timer is not a timeout, expiry gives 2 stars", _t_clear_scoring)
+	await _test("saves: every player name has its own progress and a new name starts at level 1", _t_save_per_player)
+	await _test("saves: the old shared save moves once to its owner, without levels unlocked for testing", _t_legacy_save_import)
 	await _test("level 1 mission step 2 needs name, email and a non-empty name check", _t_level1_step2)
 	await _test("state objectives follow the real repository, not the command text", _t_state_objectives)
 	await _test("state objectives are judged in story order and can require a spell", _t_state_objective_order)
@@ -905,6 +907,88 @@ func _t_clear_scoring() -> void:
 	_check(GameProgressManager.calculate_score(-1.0, 130.0) == 85, "missing timer (-1) must not count as a timeout")
 	_check(GameProgressManager.calculate_score(0.0, 130.0) == 65, "expired timer gives 2 stars")
 	_check(GameProgressManager.calculate_score(130.0, 130.0) == 100)
+
+
+## รัน body โดยให้ระบบเซฟใช้โฟลเดอร์ทดสอบ แล้วคืนค่าเดิม (ไม่แตะเซฟจริงของเครื่อง)
+func _with_test_saves(folder: String, body: Callable) -> void:
+	var root := GameProgressManager._save_root
+	var slot := GameProgressManager._player_slot
+	GameProgressManager._save_root = _test_root.path_join(folder)
+	GameProgressManager._cached_cfg = null
+	body.call()
+	GameProgressManager._save_root = root
+	GameProgressManager._player_slot = slot
+	GameProgressManager._cached_cfg = null
+
+
+func _open_stages() -> Array:
+	return range(1, 25).filter(func(id: int) -> bool: return LevelSelectView._is_stage_unlocked(id))
+
+
+func _t_save_per_player() -> void:
+	_check(GameProgressManager.default_save_root(true) != GameProgressManager.default_save_root(false), "editor runs must not share saves with the released game")
+	var mew := GuestStore.save_slot_for("Mew")
+	_equal(mew, GuestStore.save_slot_for("  mew "))
+	_check(mew != GuestStore.save_slot_for("Vel"))
+	_equal("", GuestStore.save_slot_for(" "))
+	_check(GuestStore.save_slot_for("../../x").is_valid_filename(), "a name must never become a path")
+	_with_test_saves("saves-per-player", func() -> void:
+		GameProgressManager.set_player_slot(mew)
+		_equal([1], _open_stages())
+		GameProgressManager.set_intro_cutscene_seen()
+		GameProgressManager.record_level_clear(1, 50.0, 130.0)
+		GameProgressManager.record_level_clear(2, 50.0, 130.0)
+		GameProgressManager.set_selected_level_number(3)
+		GameProgressManager.set_player_slot(mew)
+		_equal(3, GameProgressManager.get_selected_level_number())
+		_equal([1, 2, 3], _open_stages())
+
+		GameProgressManager.set_player_slot(GuestStore.save_slot_for("Vel"))
+		_equal([1], _open_stages())
+		_check(not GameProgressManager.has_seen_intro_cutscene(), "a new player must see the intro")
+		_equal(1, GameProgressManager.get_selected_level_number())
+		_equal(-1, int(GameProgressManager.get_last_run_result()["level"]))
+
+		GameProgressManager.set_player_slot("")
+		GameProgressManager.set_player_slot(mew)
+		_equal([1, 2, 3], _open_stages()))
+
+
+func _t_legacy_save_import() -> void:
+	var legacy_path := _test_root.path_join("legacy_progress.cfg")
+	var legacy := ConfigFile.new()
+	legacy.set_value("progress", "has_seen_intro_cutscene", true)
+	for i in range(1, 15):
+		legacy.set_value("levels_cleared", "level_%d" % i, true)
+	for i in range(1, 5):
+		legacy.set_value("level_stars", "level_%d" % i, 3)
+		legacy.set_value("level_scores", "level_%d" % i, 90)
+	FsUtil.make_dirs(_test_root)
+	_equal(OK, legacy.save(legacy_path))
+	var before := FileAccess.get_file_as_string(legacy_path)
+	var owner_slot := GuestStore.save_slot_for("Mew")
+	var other_slot := GuestStore.save_slot_for("Vel")
+
+	_with_test_saves("saves-import", func() -> void:
+		GameProgressManager.import_legacy_save(owner_slot, legacy_path, true)
+		GameProgressManager.import_legacy_save(other_slot, legacy_path, true)
+		GameProgressManager.set_player_slot(owner_slot)
+		_equal([1, 2, 3, 4, 5], _open_stages())
+		_equal(90, GameProgressManager.get_level_score(4))
+		_check(GameProgressManager.has_seen_intro_cutscene())
+		GameProgressManager.set_player_slot(other_slot)
+		_equal([1], _open_stages()))
+	# เครื่องที่ไม่เคยมีชื่อ guest: เซฟเก่ามาจากการพัฒนาเท่านั้น ไม่มีใครได้ไป
+	_with_test_saves("saves-no-owner", func() -> void:
+		GameProgressManager.import_legacy_save("", legacy_path, true)
+		GameProgressManager.import_legacy_save(owner_slot, legacy_path, true)
+		GameProgressManager.set_player_slot(owner_slot)
+		_equal([1], _open_stages()))
+	_with_test_saves("saves-debug", func() -> void:
+		GameProgressManager.import_legacy_save(owner_slot, legacy_path, false)
+		GameProgressManager.set_player_slot(owner_slot)
+		_equal(15, _open_stages().size()))
+	_equal(before, FileAccess.get_file_as_string(legacy_path))
 
 
 func _fresh_session(mission_id: String, remote_seed: RemoteSeed = null) -> GitGameSession:

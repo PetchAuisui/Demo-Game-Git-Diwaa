@@ -356,7 +356,7 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.478431, 0.431373, 0.376471, 1)
 theme_override_fonts/font = ExtResource("4_regular")
 theme_override_font_sizes/font_size = 16
-text = "เปลี่ยนชื่อ"
+text = "ใช้ชื่ออื่น"
 
 [node name="RegisterForm" type="VBoxContainer" parent="CenterArea/Card/MarginContainer/CardVBox" unique_id=314743291]
 unique_name_in_owner = true
@@ -581,7 +581,8 @@ max_length = 50
 layout_mode = 2
 theme_override_colors/font_color = Color(0.478431, 0.431373, 0.376471, 1)
 theme_override_fonts/font = ExtResource("4_regular")
-text = "ชื่อนี้ใช้ในเครื่องนี้เท่านั้น ไม่ถูกส่งไปที่ server"
+text = "ใส่ชื่อเดิมเพื่อเล่นต่อ ชื่อใหม่จะเริ่มที่ด่าน 1
+ชื่อนี้ใช้ในเครื่องนี้เท่านั้น ไม่ถูกส่งไปที่ server"
 
 [node name="GuestNameError" type="Label" parent="CenterArea/Card/MarginContainer/CardVBox/GuestForm" unique_id=251752058]
 unique_name_in_owner = true
