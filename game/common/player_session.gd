@@ -67,6 +67,10 @@ signal _email_fetched
 func _ready() -> void:
 	_api = AuthApiClient.new()
 	add_child(_api)
+	# เซฟรวมแบบเก่าเป็นของ guest ชื่อล่าสุด ต้องย้ายก่อนมีใครพิมพ์ชื่อใหม่ทับ
+	GameProgressManager.import_legacy_save(GuestStore.save_slot_for(GuestStore.load_name()))
+	# ต่อเป็นคนแรก: หน้าอื่นที่รับ session_changed จะอ่านความคืบหน้าของผู้เล่นคนใหม่แล้ว
+	session_changed.connect(func() -> void: GameProgressManager.set_player_slot(get_save_slot()))
 	# TODO: ลบ 2 บรรทัดนี้ (และ LEGACY_AGE_GATE_FILE) ได้เมื่อไม่มีใครใช้เวอร์ชันที่ถามปีเกิดแล้ว
 	if FileAccess.file_exists(LEGACY_AGE_GATE_FILE):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(LEGACY_AGE_GATE_FILE))
@@ -568,9 +572,9 @@ func reconnect() -> String:
 	return outcome
 
 
-## ชื่อโฟลเดอร์เซฟของผู้เล่นตอนนี้ ให้ระบบเซฟใช้แยกความคืบหน้าของแต่ละคน (เช่น user://saves/<slot>/)
+## ชื่อโฟลเดอร์เซฟของผู้เล่นตอนนี้ GameProgressManager ใช้แยกความคืบหน้าของแต่ละคน (user://saves/<slot>/)
 ## บัญชี (ออนไลน์/ออฟไลน์) = "user_<id>" ใช้ id เพราะไม่เปลี่ยน (ชื่อที่แสดงเปลี่ยนได้ทุก 14 วัน)
-## guest = "guest" / ยังไม่มีผู้เล่น = ""
+## guest = "guest_<hash ของชื่อ>" (GuestStore.save_slot_for) / ยังไม่มีผู้เล่น = ""
 ## ข้อควรรู้: ไฟล์เซฟอยู่ในเครื่อง ผู้เล่นแก้เองได้ ห้ามใช้เป็นแหล่งคะแนนของ leaderboard
 func get_save_slot() -> String:
 	match state:
@@ -578,7 +582,7 @@ func get_save_slot() -> String:
 			var user_id := get_user_id()
 			return "user_" + user_id if _is_safe_slot_id(user_id) else ""
 		State.GUEST:
-			return "guest"
+			return GuestStore.save_slot_for(get_display_name())
 		_:
 			return ""
 

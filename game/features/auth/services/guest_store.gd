@@ -12,6 +12,13 @@ const FILE_PATH := "user://guest_profile.json"
 const MAX_FILE_BYTES := 4 * 1024
 
 
+## ชื่อโฟลเดอร์เซฟของ guest ชื่อนี้ ("" ถ้าไม่มีชื่อ) ชื่อเดิม = เล่นต่อ ชื่อใหม่ = เริ่มใหม่ ตัวพิมพ์เล็กใหญ่ถือเป็นชื่อเดียวกัน
+## ใช้ hash เพราะชื่อมีอักขระที่ใช้เป็นชื่อโฟลเดอร์ไม่ได้ (เช่น / หรือ ..)
+static func save_slot_for(display_name: String) -> String:
+	var key := AuthRules.trim_spaces(display_name).to_lower()
+	return "" if key.is_empty() else "guest_" + key.sha256_text().left(16)
+
+
 ## อ่านชื่อ guest ที่บันทึกไว้ คืนค่า "" ถ้าไม่มี หรือข้อมูลผิดรูปแบบ
 static func load_name() -> String:
 	if not FileAccess.file_exists(FILE_PATH):
